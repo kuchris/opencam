@@ -103,7 +103,7 @@ sealed class LocalHttps : IDisposable
 
     // Limits the root to HTTPS for private IPv4 addresses: no DNS names (only the reserved
     // "invalid" domain is permitted), no public IPv4 addresses and no IPv6 addresses.
-    static X509Extension LocalNetworkOnly()
+    internal static X509Extension LocalNetworkOnly()
     {
         var ipAddress = new Asn1Tag(TagClass.ContextSpecific, 7);
         var writer = new AsnWriter(AsnEncodingRules.DER);

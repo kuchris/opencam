@@ -13,8 +13,19 @@ sealed record Quality(string Id, string Label, int Width, int Height, int Frames
 
     public static Quality? Find(string? id) => All.FirstOrDefault(quality => quality.Id == id);
 
-    public static bool IsFrameSize(int width, int height) =>
-        All.Any(quality => quality.Width == width && quality.Height == height);
+    // Frame sizes the Windows camera accepts from the pages, largest first. The pages read this list
+    // from the server instead of keeping their own copy.
+    public static IReadOnlyList<(int Width, int Height)> FrameSizes { get; } = All
+        .Select(quality => (quality.Width, quality.Height))
+        .Distinct()
+        .OrderByDescending(size => size.Width * size.Height)
+        .ToArray();
+
+    // FrameSizes as the pages read it: [{ width, height }, ...].
+    public static object[] FrameSizesForPages { get; } =
+        FrameSizes.Select(size => (object)new { width = size.Width, height = size.Height }).ToArray();
+
+    public static bool IsFrameSize(int width, int height) => FrameSizes.Contains((width, height));
 
     public static int MaxFrameBytes => All.Max(quality => quality.Width * quality.Height * 3 / 2);
 }
@@ -22,12 +33,16 @@ sealed record Quality(string Id, string Label, int Width, int Height, int Frames
 // The quality chosen in the OpenCam window, remembered between launches.
 sealed class QualitySetting
 {
-    readonly string path = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenCam", "settings.json");
+    readonly string path;
     Quality current;
 
-    public QualitySetting()
+    public QualitySetting() : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenCam", "settings.json")) { }
+
+    // Tests pass their own file so they don't change the user's saved setting.
+    internal QualitySetting(string path)
     {
+        this.path = path;
         try
         {
             using var file = File.OpenRead(path);

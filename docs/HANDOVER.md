@@ -11,8 +11,9 @@ The code is on `main` at `06d6567` and published at [github.com/kuchris/opencam]
 3. Close OpenCam, then run `Install-OpenCam.cmd` and approve the administrator prompt. Setup:
    - stops Windows Camera Frame Server, which otherwise keeps the old `OpenCamSource.dll` loaded and running
    - copies the app to `%ProgramFiles%\OpenCam`; a file that is still locked is renamed to `*.old` and removed on the next run
+   - copies every `.html`, `.js` and `.css` file the build produced into `wwwroot`, and removes pages an earlier version installed that the build no longer has, so adding a page needs no setup change
    - registers `OpenCamSource.dll` under HKLM so Frame Server can load it from a protected path
-   - adds an inbound firewall rule for `OpenCam.exe` on TCP 8765, limited to `Private` networks and `LocalSubnet`. The rule keeps its legacy name `OpenCamPhone-LAN-TCP-8765` so existing installs don't end up with two rules.
+   - adds an inbound firewall rule for `OpenCam.exe` on TCP 8765 (`$phonePort`, which must match `Receiver.PhonePort`), limited to `Private` networks and `LocalSubnet`. The rule keeps its legacy name `OpenCamPhone-LAN-TCP-8765` so existing installs don't end up with two rules.
 
    The elevated part runs in a hidden window and passes its error back, so a failure prints the real reason.
 4. Put both devices on the same subnet with the Windows network profile set to **Private**. Open `%ProgramFiles%\OpenCam\OpenCam.exe` as the Windows account that will join the meeting. If Windows picked the wrong adapter, pass `--ip <Windows LAN IPv4>`.
@@ -22,19 +23,63 @@ Closing the OpenCam window removes the camera. `Install-OpenCam.cmd -Uninstall` 
 
 ## Code map and data flow
 
+The iPhone page sends video over WebRTC to the Windows page in the OpenCam window. The Windows page uploads each frame as NV12 to `OpenCam.exe`, which passes it through a named pipe to `OpenCamSource.dll`. Windows Camera Frame Server loads that DLL for meeting apps.
+
+**Windows app (`app/`, OpenCam.exe)**
+
 | File | Role |
 | --- | --- |
-| [app/Program.cs](../app/Program.cs) | WinForms window (940×700) hosting WebView2. Navigation is locked to the local desktop page. |
-| [app/Receiver.cs](../app/Receiver.cs) | Kestrel on `127.0.0.1:8764` (Windows page) and HTTPS on the LAN address at TCP 8765 (phone page). Token-checked pairing, quality and frame endpoints. Starts the hidden `OpenCam.CameraHost.exe` and stops when it exits. |
-| [app/Pairing.cs](../app/Pairing.cs) | Per-launch random tokens for the desktop and phone, plus the current offer and answer. A new phone offer replaces the current session. |
-| [app/LocalHttps.cs](../app/LocalHttps.cs) | Local CA (private key in the user's Personal certificate store, not exportable) and a 14-day per-launch server certificate for the LAN IP with an empty subject. The CA has critical name constraints that permit only private IPv4 ranges (10/8, 172.16/12, 192.168/16, 100.64/10) plus the reserved `invalid` DNS name, and exclude all IPv6, so it cannot vouch for websites. An older unconstrained root is replaced on launch and its key deleted. Writes `OpenCam-Trust.mobileconfig` to `%LOCALAPPDATA%\OpenCam`. |
-| [app/Quality.cs](../app/Quality.cs) | Quality presets: 720p30 (4 Mbps), 1080p30 (8 Mbps, default) and 1080p60 (12 Mbps). The choice is saved in `%LOCALAPPDATA%\OpenCam\settings.json`. |
-| [app/wwwroot/phone.js](../app/wwwroot/phone.js) | iPhone page. Captures video only and sends a WebRTC offer. Polls `/phone/quality` every 2 s, reopens the camera when the quality changes, and raises the sender's `maxBitrate` and `maxFramerate`. For 60 fps it tries 1080p (`frameRate.min` 60), then 720p, then `exact` 60, then falls back to 30. Also handles the front/back switch, the screen wake lock, and a readout of the camera's settings and the outbound stats. |
-| [app/wwwroot/desktop.js](../app/wwwroot/desktop.js) | Windows page. Answers the offer and reads frames with `MediaStreamTrackProcessor`. When a frame is NV12 or I420 at a size the camera accepts, it uses `VideoFrame.copyTo`; otherwise it draws to a canvas, letterboxes to 16:9 and converts RGB to NV12 in JS. Supported sizes (720p, 1080p) pass through unscaled. One upload stays in flight while the next frame is prepared. Shows the quality picker and an `in / out` fps badge from `getStats`. |
-| [app/CameraPipe.cs](../app/CameraPipe.cs) | Named pipe server (`OpenCam.Video.<CLSID>`), readable by LocalService and LocalSystem and denied to network logons. Each frame is an 8-byte header (`NV12` magic, width, height) plus pixels, written as soon as it's published. Frames expire after 1 s. |
-| [camera/OpenCamSource.cpp](../camera/OpenCamSource.cpp) | Frame Server COM media source. Offers 1080p and 720p at 30 or 60 fps plus 360p30, and reads the format the app selected at stream start. Reads the newest pipe frame, scales it bilinearly to that format, and paces samples with a high-resolution waitable timer on a fixed schedule. Shows moving colour bars when no frame arrived in the last second. |
-| [camera/OpenCam.cpp](../camera/OpenCam.cpp) | Camera host: registers the session-lifetime virtual camera for the current user. Diagnostics: `--self-test`, `--verify-session`, `--check` and `--measure`. |
-| [Install-OpenCam.ps1](../Install-OpenCam.ps1), [Build-OpenCam.cmd](../Build-OpenCam.cmd), [app/OpenCam.csproj](../app/OpenCam.csproj) | Setup and build (see above). The csproj copies `WebView2Loader.dll` after every publish, because single-file publish drops it on repeat publishes. |
+| [Program.cs](../app/Program.cs) | WinForms window (940×700) hosting WebView2. Navigation is locked to the local desktop page. |
+| [Receiver.cs](../app/Receiver.cs) | Wires one launch together: Kestrel on `127.0.0.1:8764` (Windows page) and HTTPS on the LAN address at TCP 8765 (`PhonePort`, iPhone page), then the camera host. `ConfigureApp` builds the request pipeline; tests call it with an in-memory server. |
+| [RouteGuard.cs](../app/RouteGuard.cs) | Serves each page only on its own port, checks the per-launch `X-OpenCam-Token` for each API, and sets the security headers (CSP, no-store, no referrer, camera-only permissions). |
+| [DesktopApi.cs](../app/DesktopApi.cs), [PhoneApi.cs](../app/PhoneApi.cs) | The endpoints for each page: signalling (offer, answer, stop), quality, frame upload, QR code and profile download. `ReceiverState` carries what they need. |
+| [CameraHost.cs](../app/CameraHost.cs) | Starts the hidden `OpenCam.CameraHost.exe`, waits for its `OpenCam is running.` line, and stops it by closing its standard input. |
+| [NetworkAddress.cs](../app/NetworkAddress.cs) | Uses `--ip` if given, otherwise the first Ethernet or Wi-Fi IPv4 address with a gateway. |
+| [Pairing.cs](../app/Pairing.cs) | Per-launch random tokens for the desktop and phone, plus the current offer and answer. A new phone offer replaces the current session. |
+| [LocalHttps.cs](../app/LocalHttps.cs) | Local CA (private key in the user's Personal certificate store, not exportable) and a 14-day per-launch server certificate for the LAN IP with an empty subject. The CA has critical name constraints that permit only private IPv4 ranges (10/8, 172.16/12, 192.168/16, 100.64/10) plus the reserved `invalid` DNS name, and exclude all IPv6, so it cannot vouch for websites. An older unconstrained root is replaced on launch and its key deleted. Writes `OpenCam-Trust.mobileconfig` to `%LOCALAPPDATA%\OpenCam`. |
+| [Quality.cs](../app/Quality.cs) | The only place quality is defined: presets 720p30 (4 Mbps), 1080p30 (8 Mbps, default) and 1080p60 (12 Mbps), and `FrameSizes`, the sizes the camera accepts from the pages. `/desktop/quality` and `/phone/quality` send both to the pages, which keep no copy. The choice is saved in `%LOCALAPPDATA%\OpenCam\settings.json`. To add a preset, add it here and make sure `camera/Camera.h` offers that format; a test fails if it doesn't. |
+| [CameraPipe.cs](../app/CameraPipe.cs) | Named pipe server (`OpenCam.Video.<CLSID>`), readable by LocalService and LocalSystem and denied to network logons. Each frame is an 8-byte header (`NV12` magic, width, height) plus pixels, written as soon as it's published. Frames expire after 1 s. |
+
+**Pages (`app/wwwroot/`)**
+
+| File | Role |
+| --- | --- |
+| [phone.js](../app/wwwroot/phone.js) | iPhone page: session, signalling and camera switching. Polls `/phone/quality` every 2 s, reopens the camera when the quality changes, and raises the sender's `maxBitrate` and `maxFramerate`. |
+| [desktop.js](../app/wwwroot/desktop.js) | Windows page: polls for the iPhone's offer, answers it, reads frames with `MediaStreamTrackProcessor`, and uploads them with one upload in flight while the next is prepared. |
+| [video.js](../app/wwwroot/video.js) | Pure helpers: RGB→NV12 and I420→NV12 conversion; `chooseFrameSize`, which passes frames already at an accepted size through unscaled; and the 60 fps camera-mode search (the chosen size with `frameRate.min` 60, then each smaller accepted size, then `exact` 60, then 30). |
+| [frame-converter.js](../app/wwwroot/frame-converter.js) | Turns a decoded `VideoFrame` into NV12: `copyTo` for NV12 or I420 frames at the right size, otherwise a canvas letterboxed to 16:9 and converted in JS. |
+| [stats.js](../app/wwwroot/stats.js) | Pure: finds WebRTC stats and formats the Windows `in / out` badge and the iPhone camera/sending line. |
+| [quality-picker.js](../app/wwwroot/quality-picker.js), [wake-lock.js](../app/wwwroot/wake-lock.js) | The Video quality buttons, and the iPhone screen wake lock, which is requested again when the page is shown. |
+
+**Camera (`camera/`)**
+
+| File | Role |
+| --- | --- |
+| [Camera.h](../camera/Camera.h) | Shared constants: CLSID, camera formats (1080p and 720p at 30 or 60 fps, plus 360p30), pipe name and frame header. Tests compare these with the C# copies. |
+| [OpenCamSource.cpp](../camera/OpenCamSource.cpp) | DLL entry points and the `IMFActivate` object Frame Server uses to create the source. |
+| [MediaSource.cpp](../camera/MediaSource.cpp) | The Media Foundation source and stream. Offers every format, reads the one the app selected at stream start, and paces samples with a high-resolution waitable timer on a fixed schedule. |
+| [PhoneFrames.cpp](../camera/PhoneFrames.cpp) | Reads the newest frame from the pipe, dropping older queued ones; reports nothing after a second without frames. |
+| [Nv12.cpp](../camera/Nv12.cpp) | Bilinear NV12 scaling to the selected format, and the moving colour bars shown when no frame arrives. |
+| [OpenCam.cpp](../camera/OpenCam.cpp) | Camera host: registers the session-lifetime virtual camera for the current user while OpenCam.exe runs it. |
+| [Diagnostics.cpp](../camera/Diagnostics.cpp) | `--self-test`, `--check` and `--measure`, plus the fake phone the self-test uses. `--verify-session` is in OpenCam.cpp. |
+
+**Scripts:** [Install-OpenCam.ps1](../Install-OpenCam.ps1) and [Build-OpenCam.cmd](../Build-OpenCam.cmd) (see above). [app/OpenCam.csproj](../app/OpenCam.csproj) copies `WebView2Loader.dll` after every publish, because single-file publish drops it on repeat publishes.
+
+## Tests
+
+`Test-OpenCam.cmd` runs everything; it needs the .NET 10 SDK and Node.js 22 or later.
+- [tests/OpenCam.Tests](../tests/OpenCam.Tests): 63 xUnit tests.
+  - Quality presets, frame sizes and the saved setting.
+  - Pairing rules.
+  - The CA name constraints, checked by Windows chain validation against private, public, IPv6 and DNS names.
+  - Pipe framing on a private pipe name.
+  - `ReceiverEndpointTests` runs the real request pipeline on ASP.NET Core's in-memory `TestServer`: port separation, tokens, security headers, quality, signalling, frame validation, QR code and profile.
+  - `ProtocolConsistencyTests` fail when the pipe name, frame magic, camera formats, CLSID or firewall port drift between C#, `camera/Camera.h` and `Install-OpenCam.ps1`.
+- [tests/web](../tests/web): 32 `node:test` tests for `video.js` and `stats.js`.
+- [tests/setup](../tests/setup): 5 plain PowerShell tests. They load only the functions from `Install-OpenCam.ps1` and exercise its file handling in temporary folders, including replacing a DLL that the test itself has loaded.
+- The native `--self-test`, which the script skips while OpenCam is open.
+
+The app exposes internals to the test project (`InternalsVisibleTo`). `CameraPipe` and `QualitySetting` have internal constructors that take a pipe name or settings path, so tests never touch the real pipe or the user's settings. The parts that need a real browser (`frame-converter.js` and the page wiring) or real hardware (`CameraHost`, `NetworkAddress`) are checked by hand.
 
 ## Lessons from this round
 
