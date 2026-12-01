@@ -87,6 +87,25 @@ The certificate only works for private IPv4 addresses (`10.x`, `172.16–31.x`, 
 
 The QR code is new each time OpenCam starts, so scan it again after reopening.
 
+### Video quality
+
+Choose the quality under **Video quality** in the OpenCam window. OpenCam remembers your choice, and the iPhone switches within about two seconds, even while streaming.
+
+| Setting | Best for |
+| --- | --- |
+| **720p · 30** | Weaker Wi-Fi or older iPhones |
+| **1080p · 30** | The sharpest picture (default) |
+| **1080p · 60** | The smoothest motion |
+
+Meeting apps pick their own format from the camera, which offers 1080p and 720p at 30 or 60 fps, plus 360p at 30. OpenCam scales the iPhone's video to whatever the app asks for. Many meeting apps send 30 fps or less to other people, so 60 fps mostly helps recording, streaming and local preview.
+
+**About 1080p · 60:** many iPhones can't capture 1080p at 60 fps through the browser, even when the camera reports a 60 fps maximum. OpenCam then tries 720p at 60 fps and upscales it to 1080p. That gives smoother motion with a bit less detail. If no 60 fps mode works, it stays at 30 fps.
+
+**Checking what you really get:**
+
+- On the **iPhone**, the line under **Stop streaming** shows what the camera captures and what is sent, for example `Camera 1280×720 · 60 fps (max 60) · sending 1280×720 · 60 fps`. If WebRTC is holding it back, the line ends with `(limited by bandwidth)` or `(limited by iPhone CPU)`.
+- In the **OpenCam window**, the badge on the preview shows what arrives from the iPhone and what reaches the Windows camera, for example `1280×720 · 60 fps in · 58 fps out`.
+
 ## How it works
 
 ```mermaid
@@ -109,8 +128,8 @@ flowchart LR
 
 1. `OpenCam.exe` starts a local web server and shows the receiver page in a WebView2 window. The phone pairing page is served over HTTPS on port 8765, and the Windows page only on `127.0.0.1:8764`.
 2. The iPhone page captures the camera and sends a WebRTC offer. Video then goes peer to peer on the LAN.
-3. The Windows page converts each frame to NV12 at the chosen quality (1080p or 720p) and passes it to the media source through a local named pipe, tagged with its size.
-4. `OpenCam.CameraHost.exe` registers a session-lifetime virtual camera for the current user. Windows Camera Frame Server loads `OpenCamSource.dll`, which serves the newest frame scaled to the format the app picked, or color bars when no frame is available.
+3. The Windows page turns each decoded frame into NV12, the camera's pixel format. If the frame is already YUV at a supported size it's copied out directly; otherwise it's drawn to a canvas, letterboxed to 16:9 and converted. Frames go to the media source through a local named pipe, each tagged with its size, as soon as they arrive.
+4. `OpenCam.CameraHost.exe` registers a session-lifetime virtual camera for the current user. Windows Camera Frame Server loads `OpenCamSource.dll`, which serves the newest frame scaled to the format the app picked, on a high-resolution timer so 30 and 60 fps stay exact. It shows color bars when no frame is available.
 
 Each launch uses fresh per-session tokens for the phone and the desktop, and the phone token is only valid for that run. More background is in the [architecture decisions](docs/adr/).
 
@@ -124,6 +143,7 @@ Each launch uses fresh per-session tokens for the phone and the desktop, and the
 | The meeting app shows color bars | The camera works but no phone video is arriving. Check the iPhone shows **Streaming** and the OpenCam window shows **Receiving iPhone video**. |
 | OpenCam doesn't appear in the camera list | Make sure the OpenCam window is open, then run the diagnostics below. |
 | Video is choppy or blurry | Try **720p · 30 fps** in the OpenCam window, move closer to the Wi-Fi router, or connect the PC by Ethernet. The live badge in the OpenCam window shows the actual frame rate. |
+| Stuck at 30 fps with **1080p · 60** selected | Stop and start streaming on the iPhone so it picks a camera mode again. If the iPhone line still shows `30 fps`, that camera can't do 60 through the browser. Try the other camera with the switch button on the preview. |
 | Video freezes when the iPhone locks | Keep the OpenCam page in front. Keeping the screen awake needs iOS 16.4 or later. |
 
 ### Diagnostics
