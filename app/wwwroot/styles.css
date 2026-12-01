@@ -92,6 +92,14 @@ button[disabled] { opacity: .5; cursor: default; }
 .camera-name { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: .84rem; }
 .camera-name span { white-space: nowrap; }
 .camera-name button { flex: none; white-space: nowrap; }
+.quality { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.quality h2 { margin-bottom: 2px; }
+.quality .segmented { margin: 0; min-width: 250px; }
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; margin-bottom: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.segmented button { min-height: 34px; padding: 4px 6px; border-radius: 7px; background: transparent; color: var(--muted); font-size: .8rem; line-height: 1.2; }
+.segmented button:hover:not([aria-checked="true"]) { color: var(--text); background: var(--surface-2); }
+.segmented button[aria-checked="true"] { background: var(--accent); color: var(--accent-ink); }
+.segmented small { display: block; font-weight: 500; opacity: .8; }
 .setup summary { cursor: pointer; font-weight: 600; font-size: .92rem; list-style: none; display: flex; justify-content: space-between; align-items: center; }
 .setup summary::-webkit-details-marker { display: none; }
 .setup summary::after { content: "+"; color: var(--muted); font-size: 1.1rem; font-weight: 400; }

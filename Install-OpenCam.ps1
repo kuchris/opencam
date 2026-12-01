@@ -104,6 +104,10 @@ foreach ($fileName in ($appFiles + @($webFiles | ForEach-Object { "wwwroot\$_" }
 }
 
 [IO.Directory]::CreateDirectory($webDirectory) | Out-Null
+# Frame Server keeps the camera DLL loaded and would keep running the old code after an update.
+# Stopping it is safe once OpenCam is closed; Windows starts it again when an app opens a camera.
+Get-Service -Name FrameServer, FrameServerMonitor -ErrorAction SilentlyContinue |
+    Where-Object Status -eq 'Running' | Stop-Service -Force -ErrorAction SilentlyContinue
 Remove-OldFiles $appDirectory
 foreach ($webFile in $webFiles) {
     Copy-ChangedFile (Join-Path $buildDirectory "wwwroot\$webFile") (Join-Path $webDirectory $webFile)

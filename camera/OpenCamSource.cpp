@@ -7,22 +7,37 @@
 #include <ksmedia.h>
 #include <wrl.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace
 {
 using namespace Microsoft::WRL;
 using namespace opencam;
 using Clock = std::chrono::steady_clock;
-constexpr auto frameInterval = std::chrono::nanoseconds(1'000'000'000 / framesPerSecond);
-constexpr LONGLONG frameDuration = 10'000'000 / framesPerSecond;
 constexpr DWORD streamId = 0;
-constexpr DWORD frameBytes = width * height * 3 / 2;
 
+DWORD Nv12Bytes(DWORD width, DWORD height) { return width * height * 3 / 2; }
+
+bool ReadExactly(HANDLE pipe, void* buffer, DWORD bytes)
+{
+    auto* cursor = static_cast<BYTE*>(buffer);
+    while (bytes > 0)
+    {
+        DWORD received = 0;
+        if (!ReadFile(pipe, cursor, bytes, &received, nullptr) || received == 0) return false;
+        cursor += received;
+        bytes -= received;
+    }
+    return true;
+}
+
+// Reads the newest phone frame that OpenCam.exe sends through the local pipe.
 class PhoneFrames
 {
 public:
@@ -34,32 +49,43 @@ public:
         if (pipe_ == INVALID_HANDLE_VALUE && now >= retry_)
         {
             retry_ = now + std::chrono::seconds(1);
-            pipe_ = CreateFileW(L"\\\\.\\pipe\\OpenCam.Video.A0DD165D-43A5-4A9B-934A-0E411FFB5555",
-                GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+            pipe_ = CreateFileW(pipeName, GENERIC_READ, 0, nullptr, OPEN_EXISTING,
                 SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
         }
-        if (pipe_ != INVALID_HANDLE_VALUE)
+        // Drain whatever is queued so the newest frame wins when the phone sends faster than the app reads.
+        for (int i = 0; i < 4 && pipe_ != INVALID_HANDLE_VALUE; ++i)
         {
-            for (int i = 0; i < 2; ++i)
+            FrameHeader header{};
+            DWORD peeked = 0;
+            DWORD pending = 0;
+            if (!PeekNamedPipe(pipe_, &header, sizeof header, &peeked, &pending, nullptr))
             {
-                DWORD pending = 0;
-                if (!PeekNamedPipe(pipe_, nullptr, 0, nullptr, &pending, nullptr))
-                {
-                    Close();
-                    break;
-                }
-                if (pending < frameBytes) break;
-                DWORD received = 0;
-                if (!ReadFile(pipe_, pixels_.data(), frameBytes, &received, nullptr) || received != frameBytes)
-                {
-                    Close();
-                    break;
-                }
-                lastFrame_ = now;
+                Close();
+                break;
             }
+            if (peeked < sizeof header) break;
+            if (header.magic != frameMagic || header.width < 2 || header.height < 2 || header.width > maxWidth ||
+                header.height > maxHeight || header.width % 2 || header.height % 2)
+            {
+                Close();
+                break;
+            }
+            const DWORD bytes = Nv12Bytes(header.width, header.height);
+            if (pending < sizeof header + bytes) break;
+            if (!ReadExactly(pipe_, &header, sizeof header) || !ReadExactly(pipe_, pixels_.data(), bytes))
+            {
+                Close();
+                break;
+            }
+            width_ = header.width;
+            height_ = header.height;
+            lastFrame_ = now;
         }
         return now - lastFrame_ < std::chrono::seconds(1) ? pixels_.data() : nullptr;
     }
+
+    DWORD Width() const { return width_; }
+    DWORD Height() const { return height_; }
 
     void Close()
     {
@@ -72,7 +98,9 @@ private:
     HANDLE pipe_ = INVALID_HANDLE_VALUE;
     Clock::time_point retry_{};
     Clock::time_point lastFrame_{};
-    std::array<BYTE, frameBytes> pixels_{};
+    DWORD width_ = 0;
+    DWORD height_ = 0;
+    std::vector<BYTE> pixels_ = std::vector<BYTE>(Nv12Bytes(maxWidth, maxHeight));
 };
 
 HRESULT DescribeStream(IMFAttributes* attributes)
@@ -83,8 +111,9 @@ HRESULT DescribeStream(IMFAttributes* attributes)
     return attributes->SetUINT32(MF_DEVICESTREAM_ATTRIBUTE_FRAMESOURCE_TYPES, MFFrameSourceTypes_Color);
 }
 
-HRESULT DescribeVideo(IMFMediaType* type)
+HRESULT DescribeVideo(IMFMediaType* type, const VideoFormat& format)
 {
+    const auto [width, height, framesPerSecond] = format;
     RETURN_IF_FAILED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video));
     RETURN_IF_FAILED(type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12));
     RETURN_IF_FAILED(type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
@@ -98,37 +127,94 @@ HRESULT DescribeVideo(IMFMediaType* type)
     return MFSetAttributeRatio(type, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
 }
 
-void DrawTestFrame(BYTE* pixels, LONG stride, DWORD markerX)
+void DrawTestFrame(BYTE* pixels, LONG stride, DWORD width, DWORD height, DWORD markerX)
 {
     struct Color { BYTE y; BYTE u; BYTE v; };
     constexpr std::array colors{
         Color{180, 128, 128}, Color{162, 44, 142}, Color{131, 156, 44}, Color{112, 72, 58},
         Color{84, 184, 198}, Color{65, 100, 212}, Color{35, 212, 114}, Color{24, 128, 128}
     };
+    const DWORD bar = width / static_cast<DWORD>(colors.size());
+    const DWORD markerHeight = height * 3 / 20;
+    const DWORD markerWidth = width / 13;
     for (DWORD y = 0; y < height; ++y)
     {
-        BYTE* row = pixels + stride * y;
+        BYTE* row = pixels + stride * static_cast<LONG>(y);
         for (DWORD x = 0; x < width; ++x)
         {
-            const bool marker = y >= height - 54 && x >= markerX && x < markerX + 48;
-            row[x] = marker ? 235 : colors[x / (width / colors.size())].y;
+            const bool marker = y >= height - markerHeight && x >= markerX && x < markerX + markerWidth;
+            row[x] = marker ? 235 : colors[std::min<DWORD>(x / bar, 7)].y;
         }
     }
     for (DWORD y = 0; y < height / 2; ++y)
     {
-        BYTE* row = pixels + stride * (height + y);
+        BYTE* row = pixels + stride * static_cast<LONG>(height + y);
         for (DWORD x = 0; x < width; x += 2)
         {
-            const bool marker = y >= (height - 54) / 2 && x >= markerX && x < markerX + 48;
-            const Color color = marker ? Color{235, 128, 128} : colors[x / (width / colors.size())];
+            const bool marker = y >= (height - markerHeight) / 2 && x >= markerX && x < markerX + markerWidth;
+            const Color color = marker ? Color{235, 128, 128} : colors[std::min<DWORD>(x / bar, 7)];
             row[x] = color.u;
             row[x + 1] = color.v;
         }
     }
 }
 
-HRESULT MakeSample(DWORD markerX, const BYTE* phonePixels, IUnknown* token, IMFSample** result)
+// Bilinear scaling of one NV12 plane; channels is 1 for luma and 2 for the interleaved chroma plane.
+void ScalePlane(const BYTE* source, DWORD sourceWidth, DWORD sourceHeight, BYTE* target, LONG targetStride,
+    DWORD targetWidth, DWORD targetHeight, DWORD channels)
 {
+    struct Tap { DWORD first; DWORD second; DWORD weight; };
+    auto taps = [](DWORD from, DWORD to) {
+        std::vector<Tap> result(to);
+        for (DWORD i = 0; i < to; ++i)
+        {
+            const double position = std::max(0.0, (i + 0.5) * from / to - 0.5);
+            const DWORD first = std::min(static_cast<DWORD>(position), from - 1);
+            result[i] = {first, std::min(first + 1, from - 1), static_cast<DWORD>((position - first) * 256)};
+        }
+        return result;
+    };
+    const auto columns = taps(sourceWidth, targetWidth);
+    const auto rows = taps(sourceHeight, targetHeight);
+    const DWORD sourceStride = sourceWidth * channels;
+    for (DWORD y = 0; y < targetHeight; ++y)
+    {
+        const BYTE* top = source + sourceStride * rows[y].first;
+        const BYTE* bottom = source + sourceStride * rows[y].second;
+        const DWORD down = rows[y].weight;
+        BYTE* out = target + targetStride * static_cast<LONG>(y);
+        for (DWORD x = 0; x < targetWidth; ++x)
+        {
+            const Tap& column = columns[x];
+            for (DWORD c = 0; c < channels; ++c)
+            {
+                const DWORD left = column.first * channels + c;
+                const DWORD right = column.second * channels + c;
+                const DWORD upper = top[left] * (256 - column.weight) + top[right] * column.weight;
+                const DWORD lower = bottom[left] * (256 - column.weight) + bottom[right] * column.weight;
+                out[x * channels + c] = static_cast<BYTE>((upper * (256 - down) + lower * down + 32768) >> 16);
+            }
+        }
+    }
+}
+
+void CopyPhoneFrame(const BYTE* phone, DWORD phoneWidth, DWORD phoneHeight, BYTE* pixels, LONG stride,
+    DWORD width, DWORD height)
+{
+    if (phoneWidth == width && phoneHeight == height)
+    {
+        for (DWORD row = 0; row < height * 3 / 2; ++row)
+            std::memcpy(pixels + stride * static_cast<LONG>(row), phone + width * row, width);
+        return;
+    }
+    ScalePlane(phone, phoneWidth, phoneHeight, pixels, stride, width, height, 1);
+    ScalePlane(phone + phoneWidth * phoneHeight, phoneWidth / 2, phoneHeight / 2,
+        pixels + stride * static_cast<LONG>(height), stride, width / 2, height / 2, 2);
+}
+
+HRESULT MakeSample(const VideoFormat& format, DWORD markerX, PhoneFrames& phone, IUnknown* token, IMFSample** result)
+{
+    const auto [width, height, framesPerSecond] = format;
     ComPtr<IMFMediaBuffer> buffer;
     RETURN_IF_FAILED(MFCreate2DMediaBuffer(width, height, MFVideoFormat_NV12.Data1, FALSE, &buffer));
     ComPtr<IMF2DBuffer> twoDimensionalBuffer;
@@ -136,23 +222,18 @@ HRESULT MakeSample(DWORD markerX, const BYTE* phonePixels, IUnknown* token, IMFS
     BYTE* pixels = nullptr;
     LONG stride = 0;
     RETURN_IF_FAILED(twoDimensionalBuffer->Lock2D(&pixels, &stride));
-    if (phonePixels)
-    {
-        for (DWORD row = 0; row < height * 3 / 2; ++row)
-            std::memcpy(pixels + stride * row, phonePixels + width * row, width);
-    }
+    if (const BYTE* phonePixels = phone.Read())
+        CopyPhoneFrame(phonePixels, phone.Width(), phone.Height(), pixels, stride, width, height);
     else
-    {
-        DrawTestFrame(pixels, stride, markerX);
-    }
+        DrawTestFrame(pixels, stride, width, height, markerX);
     RETURN_IF_FAILED(twoDimensionalBuffer->Unlock2D());
-    RETURN_IF_FAILED(buffer->SetCurrentLength(width * height * 3 / 2));
+    RETURN_IF_FAILED(buffer->SetCurrentLength(Nv12Bytes(width, height)));
 
     ComPtr<IMFSample> sample;
     RETURN_IF_FAILED(MFCreateSample(&sample));
     RETURN_IF_FAILED(sample->AddBuffer(buffer.Get()));
     RETURN_IF_FAILED(sample->SetSampleTime(MFGetSystemTime()));
-    RETURN_IF_FAILED(sample->SetSampleDuration(frameDuration));
+    RETURN_IF_FAILED(sample->SetSampleDuration(10'000'000 / framesPerSecond));
     if (token) RETURN_IF_FAILED(sample->SetUnknown(MFSampleExtension_Token, token));
     return sample.CopyTo(result);
 }
@@ -174,15 +255,22 @@ class CameraStream final : public RuntimeClass<RuntimeClassFlags<ClassicCom>,
 public:
     HRESULT RuntimeClassInitialize()
     {
-        ComPtr<IMFMediaType> format;
-        RETURN_IF_FAILED(MFCreateMediaType(&format));
-        RETURN_IF_FAILED(DescribeVideo(format.Get()));
-        IMFMediaType* formats[] = {format.Get()};
-        RETURN_IF_FAILED(MFCreateStreamDescriptor(streamId, ARRAYSIZE(formats), formats, &descriptor_));
+        std::array<ComPtr<IMFMediaType>, std::size(videoFormats)> types;
+        std::array<IMFMediaType*, std::size(videoFormats)> list{};
+        for (size_t i = 0; i < types.size(); ++i)
+        {
+            RETURN_IF_FAILED(MFCreateMediaType(&types[i]));
+            RETURN_IF_FAILED(DescribeVideo(types[i].Get(), videoFormats[i]));
+            list[i] = types[i].Get();
+        }
+        RETURN_IF_FAILED(MFCreateStreamDescriptor(streamId, static_cast<DWORD>(list.size()), list.data(), &descriptor_));
         RETURN_IF_FAILED(DescribeStream(descriptor_.Get()));
         ComPtr<IMFMediaTypeHandler> handler;
         RETURN_IF_FAILED(descriptor_->GetMediaTypeHandler(&handler));
-        RETURN_IF_FAILED(handler->SetCurrentMediaType(format.Get()));
+        RETURN_IF_FAILED(handler->SetCurrentMediaType(list[0]));
+        // Sleep() and sleep_until() round up to Windows' 15.6 ms tick, which caps 30 fps at 21 and 60 fps at 32.
+        timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!timer_) return HRESULT_FROM_WIN32(GetLastError());
         return MFCreateEventQueue(&events_);
     }
 
@@ -210,11 +298,14 @@ public:
         if (closed_) return MF_E_SHUTDOWN;
         if (state_ != MF_STREAM_STATE_RUNNING) return MF_E_INVALIDREQUEST;
 
-        std::this_thread::sleep_until(nextFrame_);
-        nextFrame_ = Clock::now() + frameInterval;
+        WaitUntil(nextFrame_);
+        // Keep frames on a fixed schedule so per-frame work doesn't add up; restart it after a stall.
+        const auto interval = std::chrono::nanoseconds(1'000'000'000 / format_.framesPerSecond);
+        nextFrame_ += interval;
+        if (nextFrame_ < Clock::now()) nextFrame_ = Clock::now() + interval;
         ComPtr<IMFSample> sample;
-        RETURN_IF_FAILED(MakeSample(markerX_, phoneFrames_.Read(), token, &sample));
-        markerX_ = (markerX_ + 8) % (width - 48);
+        RETURN_IF_FAILED(MakeSample(format_, markerX_, phoneFrames_, token, &sample));
+        markerX_ = (markerX_ + format_.width / 80) % (format_.width - format_.width / 13);
         return events_->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
     }
 
@@ -245,6 +336,7 @@ public:
     HRESULT Start(const PROPVARIANT& time)
     {
         std::scoped_lock lock(mutex_);
+        RETURN_IF_FAILED(ReadCurrentFormat());
         state_ = MF_STREAM_STATE_RUNNING;
         nextFrame_ = Clock::now();
         return events_->QueueEventParamVar(MEStreamStarted, GUID_NULL, S_OK, &time);
@@ -267,15 +359,55 @@ public:
         source_.Reset();
     }
 
+    ~CameraStream()
+    {
+        if (timer_) CloseHandle(timer_);
+    }
+
 private:
+    void WaitUntil(Clock::time_point when)
+    {
+        const auto remaining = when - Clock::now();
+        if (remaining <= Clock::duration::zero()) return;
+        LARGE_INTEGER due{};
+        due.QuadPart = -std::chrono::duration_cast<std::chrono::duration<LONGLONG, std::ratio<1, 10'000'000>>>(remaining).count();
+        if (due.QuadPart < 0 && SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE))
+            WaitForSingleObject(timer_, INFINITE);
+    }
+
+    // The camera service or app picks one of the offered formats before starting the stream.
+    HRESULT ReadCurrentFormat()
+    {
+        ComPtr<IMFMediaTypeHandler> handler;
+        RETURN_IF_FAILED(descriptor_->GetMediaTypeHandler(&handler));
+        ComPtr<IMFMediaType> type;
+        RETURN_IF_FAILED(handler->GetCurrentMediaType(&type));
+        UINT32 width = 0, height = 0, numerator = 0, denominator = 0;
+        RETURN_IF_FAILED(MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &width, &height));
+        RETURN_IF_FAILED(MFGetAttributeRatio(type.Get(), MF_MT_FRAME_RATE, &numerator, &denominator));
+        for (const VideoFormat& format : videoFormats)
+        {
+            if (format.width == width && format.height == height && denominator &&
+                format.framesPerSecond == numerator / denominator)
+            {
+                format_ = format;
+                markerX_ = 0;
+                return S_OK;
+            }
+        }
+        return MF_E_INVALIDMEDIATYPE;
+    }
+
     std::mutex mutex_;
     ComPtr<IMFMediaEventQueue> events_;
     ComPtr<IMFStreamDescriptor> descriptor_;
     ComPtr<IMFMediaSource> source_;
     MF_STREAM_STATE state_ = MF_STREAM_STATE_STOPPED;
     bool closed_ = false;
+    VideoFormat format_ = videoFormats[0];
     DWORD markerX_ = 0;
     Clock::time_point nextFrame_{};
+    HANDLE timer_ = nullptr;
     PhoneFrames phoneFrames_;
 };
 

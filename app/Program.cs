@@ -35,7 +35,7 @@ sealed class OpenCamWindow : Form
     {
         this.args = args;
         Text = "OpenCam";
-        ClientSize = new Size(940, 660);
+        ClientSize = new Size(940, 700);
         MinimumSize = new Size(500, 480);
         StartPosition = FormStartPosition.CenterScreen;
         Controls.Add(view);

@@ -25,6 +25,7 @@ Video travels directly over your local network. Nothing goes through the cloud, 
 - **One window on Windows.** The pairing code, live preview and camera all live in the OpenCam window. Close it and the camera disappears.
 - **Local and private.** Video goes over WebRTC on your LAN, and the pairing page is served over HTTPS with a certificate that is unique to your PC and limited to private IP addresses.
 - **Made for meetings.** You can switch between the front and back cameras while streaming, the iPhone screen stays awake, and the page works in portrait and landscape.
+- **Up to 1080p at 60 fps.** Pick 720p · 30, 1080p · 30 or 1080p · 60 in the OpenCam window, and the iPhone switches while streaming. The Windows camera offers 1080p, 720p and 360p at 30 or 60 fps, so each meeting app can use the format it prefers.
 - **Video only.** Your meeting app keeps using your PC or headset microphone.
 - **Test pattern.** When no phone is streaming, the camera shows moving color bars, so you can tell the camera is working.
 
@@ -108,8 +109,8 @@ flowchart LR
 
 1. `OpenCam.exe` starts a local web server and shows the receiver page in a WebView2 window. The phone pairing page is served over HTTPS on port 8765, and the Windows page only on `127.0.0.1:8764`.
 2. The iPhone page captures the camera and sends a WebRTC offer. Video then goes peer to peer on the LAN.
-3. The Windows page converts each frame to 640×360 NV12 and passes it to the media source through a local named pipe.
-4. `OpenCam.CameraHost.exe` registers a session-lifetime virtual camera for the current user. Windows Camera Frame Server loads `OpenCamSource.dll`, which serves the newest frame, or color bars when no frame is available.
+3. The Windows page converts each frame to NV12 at the chosen quality (1080p or 720p) and passes it to the media source through a local named pipe, tagged with its size.
+4. `OpenCam.CameraHost.exe` registers a session-lifetime virtual camera for the current user. Windows Camera Frame Server loads `OpenCamSource.dll`, which serves the newest frame scaled to the format the app picked, or color bars when no frame is available.
 
 Each launch uses fresh per-session tokens for the phone and the desktop, and the phone token is only valid for that run. More background is in the [architecture decisions](docs/adr/).
 
@@ -122,6 +123,7 @@ Each launch uses fresh per-session tokens for the phone and the desktop, and the
 | Safari warns the connection isn't private | Install the certificate profile and turn on trust for it (see [First time only](#first-time-only-trust-your-pcs-certificate)). |
 | The meeting app shows color bars | The camera works but no phone video is arriving. Check the iPhone shows **Streaming** and the OpenCam window shows **Receiving iPhone video**. |
 | OpenCam doesn't appear in the camera list | Make sure the OpenCam window is open, then run the diagnostics below. |
+| Video is choppy or blurry | Try **720p · 30 fps** in the OpenCam window, move closer to the Wi-Fi router, or connect the PC by Ethernet. The live badge in the OpenCam window shows the actual frame rate. |
 | Video freezes when the iPhone locks | Keep the OpenCam page in front. Keeping the screen awake needs iOS 16.4 or later. |
 
 ### Diagnostics
@@ -133,7 +135,13 @@ With OpenCam closed, run these from the repository folder:
 .\build\windows-x64\OpenCam.CameraHost.exe --verify-session
 ```
 
-`--self-test` checks the test pattern. `--verify-session` checks that the camera is absent before starting, readable while running, and gone after closing.
+While the iPhone is streaming, this reports how many samples per second the Windows camera delivers in each format and how many are new phone frames:
+
+```powershell
+.\build\windows-x64\OpenCam.CameraHost.exe --measure
+```
+
+`--self-test` checks the test pattern in every format, that a phone frame is scaled to each size, and that every format reaches its frame rate. `--verify-session` checks that the camera is absent before starting, readable while running, and gone after closing.
 
 ## Uninstall
 
@@ -159,7 +167,7 @@ Install-OpenCam.cmd  Installs or uninstalls (needs administrator approval)
 ## Limitations
 
 - Windows 11 x64 only, because the virtual camera API was added in Windows 11.
-- The output is 640×360 at up to 30 fps.
+- The output is at most 1920×1080 at 60 fps. Actual quality depends on your iPhone model and Wi-Fi.
 - Video only, no audio.
 - The iPhone and PC must be on the same local network. Streaming over the internet isn't supported.
 

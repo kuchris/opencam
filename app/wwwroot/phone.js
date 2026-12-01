@@ -5,8 +5,12 @@ const button = document.querySelector("#start");
 const flip = document.querySelector("#flip");
 const video = document.querySelector("#video");
 const status = document.querySelector("#status");
+const hint = document.querySelector("#hint");
+const idleHint = hint.textContent;
 let session;
 let wakeLock = null;
+// Video quality chosen in the OpenCam window on Windows.
+let quality = { id: "1080p30", width: 1920, height: 1080, fps: 30, bitrate: 8_000_000 };
 
 function show(state, message) {
     main.dataset.state = state;
@@ -26,11 +30,96 @@ function allowSleep() {
     wakeLock = null;
 }
 
-function openCamera() {
-    return navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: main.dataset.facing }, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30, max: 30 } }
-    });
+// iOS keeps 1080p at 30 fps unless asked for more, even when the camera can do 60 (it reports "max 60").
+// For 60 fps, try camera modes from best to most likely, keep the first that really runs at 60,
+// and fall back to the chosen resolution at whatever rate iOS gives.
+function cameraRequests() {
+    const size = { width: { ideal: quality.width }, height: { ideal: quality.height } };
+    const fallback = { ...size, frameRate: { ideal: quality.fps, max: quality.fps } };
+    if (quality.fps <= 30) return [fallback];
+    const fast = { min: quality.fps, ideal: quality.fps };
+    return [
+        { ...size, frameRate: fast },
+        { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: fast },
+        { frameRate: { exact: quality.fps } },
+        fallback,
+    ];
+}
+
+async function openCamera() {
+    const requests = cameraRequests();
+    for (const [index, request] of requests.entries()) {
+        const last = index === requests.length - 1;
+        let stream;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                audio: false, video: { facingMode: { ideal: main.dataset.facing }, ...request },
+            });
+        } catch (error) {
+            if (last || error.name !== "OverconstrainedError") throw error;
+            continue;
+        }
+        const rate = stream.getVideoTracks()[0]?.getSettings().frameRate ?? 0;
+        if (last || rate >= quality.fps - 5) return stream;
+        stream.getTracks().forEach(track => track.stop());
+    }
+}
+
+// Opens the camera again (after a quality change or a camera switch) and swaps it into the running stream.
+async function reopenCamera(active) {
+    active.stream.getVideoTracks().forEach(track => track.stop());
+    const stream = await openCamera();
+    if (session !== active) { stream.getTracks().forEach(track => track.stop()); return; }
+    const track = stream.getVideoTracks()[0];
+    await active.sender.replaceTrack(track);
+    active.stream = stream;
+    video.srcObject = stream;
+    watchTrack(active, track);
+}
+
+async function loadQuality() {
+    const next = await (await api("/phone/quality")).json();
+    const changed = next.id !== quality.id;
+    quality = next;
+    return changed;
+}
+
+// The browser's default bitrate cap is far below what 1080p needs on a local network.
+async function applyBitrate(active) {
+    const parameters = active.sender.getParameters();
+    if (!parameters.encodings?.length) return;
+    parameters.encodings[0].maxBitrate = quality.bitrate;
+    parameters.encodings[0].maxFramerate = quality.fps;
+    await active.sender.setParameters(parameters).catch(() => {});
+}
+
+// Shows what the camera really delivers and what WebRTC sends, so a frame-rate limit is visible.
+async function describeStream(active) {
+    const track = active.stream.getVideoTracks()[0];
+    const camera = track?.getSettings() ?? {};
+    const fastest = track?.getCapabilities?.().frameRate?.max;
+    const report = await active.peer.getStats().catch(() => null);
+    const outbound = report && [...report.values()].find(entry => entry.type === "outbound-rtp" && entry.kind === "video");
+    let text = `Camera ${camera.width}×${camera.height} · ${Math.round(camera.frameRate ?? 0)} fps`;
+    if (fastest) text += ` (max ${Math.round(fastest)})`;
+    if (outbound?.frameWidth) text += ` · sending ${outbound.frameWidth}×${outbound.frameHeight} · ${Math.round(outbound.framesPerSecond ?? 0)} fps`;
+    const limit = outbound?.qualityLimitationReason;
+    if (limit && limit !== "none") text += ` (limited by ${limit === "cpu" ? "iPhone CPU" : limit})`;
+    if (session === active) hint.textContent = text;
+}
+
+async function followQuality(active) {
+    while (session === active) {
+        await delay(2000);
+        if (session !== active) return;
+        try {
+            if (await loadQuality()) {
+                await reopenCamera(active);
+                await applyBitrate(active);
+            }
+            await describeStream(active);
+        } catch { /* Keep streaming with the previous quality. */ }
+    }
 }
 
 function stop(message = "Stopped", state = "idle") {
@@ -42,6 +131,7 @@ function stop(message = "Stopped", state = "idle") {
         api(`/phone/stop/${old.id}`, {}).catch(() => {});
     }
     allowSleep();
+    hint.textContent = idleHint;
     video.srcObject = null;
     show(state, message);
     button.textContent = "Start streaming";
@@ -58,6 +148,7 @@ async function send() {
     show("starting", "Waiting for camera permission");
     button.disabled = true;
     try {
+        await loadQuality().catch(() => {});
         active.stream = await openCamera();
         if (session !== active) { active.stream.getTracks().forEach(track => track.stop()); return; }
         video.srcObject = active.stream;
@@ -71,7 +162,10 @@ async function send() {
         active.peer.onconnectionstatechange = () => {
             if (session !== active) return;
             const state = active.peer.connectionState;
-            if (state === "connected") show("live", "Streaming");
+            if (state === "connected") {
+                show("live", "Streaming");
+                applyBitrate(active);
+            }
             else if (state === "disconnected") show("connecting", "Reconnecting to Windows…");
             else if (state === "failed") stop("Connection lost. Check both devices are on the same local network.", "error");
         };
@@ -86,6 +180,7 @@ async function send() {
                 setTimeout(() => {
                     if (session === active && active.peer.connectionState !== "connected") stop("Can't reach Windows. Check the local network and try again.", "error");
                 }, 16000);
+                followQuality(active);
                 return;
             }
             await delay(250);
@@ -102,14 +197,7 @@ async function switchCamera() {
     if (!active?.stream || !active.sender) return;
     flip.disabled = true;
     try {
-        active.stream.getVideoTracks().forEach(track => track.stop());
-        const stream = await openCamera();
-        if (session !== active) { stream.getTracks().forEach(track => track.stop()); return; }
-        const track = stream.getVideoTracks()[0];
-        await active.sender.replaceTrack(track);
-        active.stream = stream;
-        video.srcObject = stream;
-        watchTrack(active, track);
+        await reopenCamera(active);
     } catch {
         if (session === active) stop("Couldn't switch cameras. Tap Start streaming again.", "error");
     } finally {

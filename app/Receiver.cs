@@ -4,6 +4,8 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using QRCoder;
 
+sealed record QualityChoice(string Id);
+
 static class Receiver
 {
     const int desktopPort = 8764;
@@ -29,11 +31,12 @@ static class Receiver
         builder.Logging.AddSimpleConsole();
         builder.Logging.SetMinimumLevel(args.Contains("--trace") ? LogLevel.Debug : LogLevel.Warning);
         builder.Services.AddSingleton<CameraPipe>();
+        var quality = new QualitySetting();
         builder.Services.AddHostedService(services => services.GetRequiredService<CameraPipe>());
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.AddServerHeader = false;
-            options.Limits.MaxRequestBodySize = CameraPipe.FrameSize;
+            options.Limits.MaxRequestBodySize = Quality.MaxFrameBytes;
             options.Listen(IPAddress.Loopback, desktopPort);
             options.Listen(address, phonePort, listener => listener.UseHttps(https.ServerCertificate));
         });
@@ -88,12 +91,28 @@ static class Receiver
             return Results.Ok();
         });
         app.MapPost("/phone/stop/{id}", (Guid id) => { pairing.Stop(id, camera); return Results.Ok(); });
-        app.MapPost("/desktop/frame/{id}", async (Guid id, HttpRequest request, CancellationToken cancellation) =>
+        app.MapGet("/desktop/quality", () => Results.Json(new
         {
-            if (request.ContentLength != CameraPipe.FrameSize) return Results.BadRequest();
-            byte[] pixels = GC.AllocateUninitializedArray<byte>(CameraPipe.FrameSize);
+            current = quality.Current.Id,
+            options = Quality.All.Select(option => new { id = option.Id, label = option.Label, width = option.Width, height = option.Height }),
+        }));
+        app.MapPost("/desktop/quality", (QualityChoice choice) =>
+        {
+            if (Quality.Find(choice.Id) is not { } chosen) return Results.BadRequest();
+            quality.Set(chosen);
+            return Results.Ok();
+        });
+        app.MapGet("/phone/quality", () =>
+        {
+            var current = quality.Current;
+            return Results.Json(new { id = current.Id, width = current.Width, height = current.Height, fps = current.FramesPerSecond, bitrate = current.Bitrate });
+        });
+        app.MapPost("/desktop/frame/{id}", async (Guid id, int w, int h, HttpRequest request, CancellationToken cancellation) =>
+        {
+            if (!Quality.IsFrameSize(w, h) || request.ContentLength != w * h * 3 / 2) return Results.BadRequest();
+            byte[] pixels = GC.AllocateUninitializedArray<byte>(w * h * 3 / 2);
             await request.Body.ReadExactlyAsync(pixels, cancellation);
-            return pairing.Publish(id, pixels, camera) ? Results.Ok() : Results.Conflict();
+            return pairing.Publish(id, pixels, w, h, camera) ? Results.Ok() : Results.Conflict();
         });
         app.MapPost("/desktop/stop", (IHostApplicationLifetime lifetime) => { lifetime.StopApplication(); return Results.Ok(); });
 

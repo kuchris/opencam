@@ -4,8 +4,11 @@ const main = document.querySelector("main");
 const video = document.querySelector("#video");
 const status = document.querySelector("#status");
 const stats = document.querySelector("#stats");
-const width = 640;
-const height = 360;
+const qualityPicker = document.querySelector("#quality");
+// Frame size sent to the Windows camera; follows the Video quality setting.
+let output = { width: 1920, height: 1080 };
+// Frame sizes the Windows camera accepts; it scales them to whatever format the meeting app picked.
+const cameraSizes = new Set(["1280x720", "1920x1080"]);
 let current;
 let closed = false;
 
@@ -32,7 +35,7 @@ function reset() {
     stats.textContent = "";
 }
 
-function toNv12(rgba) {
+function toNv12(rgba, width, height) {
     const pixels = new Uint8Array(width * height * 3 / 2);
     for (let row = 0; row < height; row += 2) {
         for (let x = 0; x < width; x += 2) {
@@ -56,37 +59,93 @@ function toNv12(rgba) {
     return pixels;
 }
 
+// Decoded WebRTC frames are usually YUV already. When the size matches, copy them out directly,
+// which takes about 1 ms instead of about 10 ms for the canvas readback and colour conversion.
+async function copyYuv(frame, width, height) {
+    if (frame.visibleRect?.width !== width || frame.visibleRect?.height !== height) return null;
+    const lumaSize = width * height;
+    if (frame.format === "NV12") {
+        const pixels = new Uint8Array(lumaSize * 3 / 2);
+        await frame.copyTo(pixels, { layout: [{ offset: 0, stride: width }, { offset: lumaSize, stride: width }] });
+        return pixels;
+    }
+    if (frame.format === "I420") {
+        const planar = new Uint8Array(lumaSize * 3 / 2);
+        await frame.copyTo(planar, { layout: [
+            { offset: 0, stride: width }, { offset: lumaSize, stride: width / 2 }, { offset: lumaSize * 5 / 4, stride: width / 2 },
+        ] });
+        const pixels = new Uint8Array(lumaSize * 3 / 2);
+        pixels.set(planar.subarray(0, lumaSize));
+        for (let i = 0, u = lumaSize, v = lumaSize * 5 / 4, quarter = lumaSize / 4; i < quarter; i++) {
+            pixels[u + 2 * i] = planar[u + i];
+            pixels[u + 2 * i + 1] = planar[v + i];
+        }
+        return pixels;
+    }
+    return null;
+}
+
 async function feedCamera(active, track) {
-    const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true, alpha: false });
+    let context = null;
+    let fastPath = true;
     const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
     active.reader = reader;
-    let frames = 0, since = performance.now();
+    active.sent = 0;
+    // One upload stays in flight while the next frame is prepared.
+    let upload = Promise.resolve();
     try {
         while (current === active) {
             const { value: frame, done } = await reader.read();
             if (done) return;
-            let pixels;
+            let { width, height } = output;
+            // When the iPhone sends a smaller size the camera accepts (for example 720p to reach 60 fps),
+            // pass it through unchanged and let the camera scale it, instead of upscaling here.
+            const incoming = frame.visibleRect;
+            if (incoming && cameraSizes.has(`${incoming.width}x${incoming.height}`) && incoming.width <= width) {
+                ({ width, height } = incoming);
+            }
+            let pixels = null;
             try {
-                const scale = Math.min(width / frame.displayWidth, height / frame.displayHeight);
-                const w = Math.round(frame.displayWidth * scale), h = Math.round(frame.displayHeight * scale);
-                context.fillRect(0, 0, width, height);
-                context.drawImage(frame, (width - w) / 2, (height - h) / 2, w, h);
-                pixels = toNv12(context.getImageData(0, 0, width, height).data);
+                if (fastPath) pixels = await copyYuv(frame, width, height).catch(() => { fastPath = false; return null; });
+                if (!pixels) {
+                    if (context?.canvas.width !== width || context?.canvas.height !== height) {
+                        context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true, alpha: false });
+                    }
+                    const scale = Math.min(width / frame.displayWidth, height / frame.displayHeight);
+                    const w = Math.round(frame.displayWidth * scale), h = Math.round(frame.displayHeight * scale);
+                    context.fillRect(0, 0, width, height);
+                    context.drawImage(frame, (width - w) / 2, (height - h) / 2, w, h);
+                    pixels = toNv12(context.getImageData(0, 0, width, height).data, width, height);
+                }
             } finally { frame.close(); }
             if (current !== active) return;
-            await api(`/desktop/frame/${active.id}`, pixels);
-            if (main.dataset.state !== "live") show("live", "Receiving iPhone video");
-            frames++;
-            const now = performance.now();
-            if (now - since >= 1000) {
-                stats.textContent = `${width}×${height} · ${Math.round(frames * 1000 / (now - since))} fps`;
-                frames = 0;
-                since = now;
-            }
+            await upload;
+            upload = api(`/desktop/frame/${active.id}?w=${width}&h=${height}`, pixels).then(() => {
+                active.sent++;
+                if (current === active && main.dataset.state !== "live") show("live", "Receiving iPhone video");
+            });
         }
     } catch {
         if (current === active) show("error", "Video stopped. Start streaming again on the iPhone.");
-    } finally { reader.releaseLock(); }
+    } finally {
+        reader.releaseLock();
+        upload.catch(() => {});
+    }
+}
+
+// Shows what arrives from the iPhone and what reaches the Windows camera, once a second.
+async function reportRates(active) {
+    let sent = 0;
+    while (current === active) {
+        await delay(1000);
+        if (current !== active) return;
+        const report = await active.peer.getStats().catch(() => null);
+        const inbound = report && [...report.values()].find(entry => entry.type === "inbound-rtp" && entry.kind === "video");
+        const out = active.sent - sent;
+        sent = active.sent;
+        if (!inbound?.frameWidth) continue;
+        stats.textContent = `${inbound.frameWidth}×${inbound.frameHeight} · ${Math.round(inbound.framesPerSecond ?? 0)} fps in · ${out} fps out`;
+    }
 }
 
 async function accept(offer) {
@@ -101,6 +160,7 @@ async function accept(offer) {
         active.peer.ontrack = event => {
             video.srcObject = new MediaStream([event.track]);
             feedCamera(active, event.track);
+            reportRates(active);
         };
         show("connecting", "Connecting to iPhone…");
         await active.peer.setRemoteDescription({ type: "offer", sdp: offer.sdp });
@@ -132,7 +192,34 @@ document.querySelector("#close").addEventListener("click", () => {
     show("idle", "OpenCam closed");
 });
 
+async function loadQuality() {
+    const { current: chosen, options } = await (await api("/desktop/quality")).json();
+    for (const option of options) cameraSizes.add(`${option.width}x${option.height}`);
+    const buttons = options.map(option => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("role", "radio");
+        const [resolution, rate] = option.label.split(" · ");
+        button.append(resolution, Object.assign(document.createElement("small"), { textContent: rate }));
+        button.addEventListener("click", () => choose(option));
+        qualityPicker.append(button);
+        return { option, button };
+    });
+    function mark(option) {
+        output = { width: option.width, height: option.height };
+        for (const entry of buttons) entry.button.setAttribute("aria-checked", String(entry.option === option));
+    }
+    async function choose(option) {
+        const previous = buttons.find(entry => entry.button.getAttribute("aria-checked") === "true")?.option;
+        mark(option);
+        try { await api("/desktop/quality", { id: option.id }); }
+        catch { if (previous) mark(previous); }
+    }
+    mark(options.find(option => option.id === chosen) ?? options[0]);
+}
+
 async function start() {
+    await loadQuality();
     const image = document.querySelector("#qr");
     image.src = URL.createObjectURL(await (await api("/desktop/qr")).blob());
     image.hidden = false;

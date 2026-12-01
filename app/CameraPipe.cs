@@ -1,16 +1,31 @@
+using System.Buffers.Binary;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
+// Sends the newest phone frame to the camera media source (OpenCamSource.dll) through a local pipe.
+// Each frame is an 8-byte header ("NV12" magic, width, height) followed by NV12 pixels.
 sealed class CameraPipe : BackgroundService
 {
-    public const int FrameSize = 640 * 360 * 3 / 2;
     const string PipeName = "OpenCam.Video.A0DD165D-43A5-4A9B-934A-0E411FFB5555";
-    sealed record Frame(byte[] Pixels, long Expires);
+    const uint FrameMagic = 0x3231564E;
+    sealed record Frame(byte[] Header, byte[] Pixels, long Expires);
     Frame? frame;
+    TaskCompletionSource arrived = NewSignal();
 
-    public void Publish(byte[]? pixels) => Volatile.Write(ref frame,
-        pixels == null ? null : new Frame(pixels, Environment.TickCount64 + 1000));
+    static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Publish(byte[] pixels, int width, int height)
+    {
+        var header = new byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(header, FrameMagic);
+        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(4), (ushort)width);
+        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(6), (ushort)height);
+        Volatile.Write(ref frame, new Frame(header, pixels, Environment.TickCount64 + 1000));
+        Interlocked.Exchange(ref arrived, NewSignal()).TrySetResult();
+    }
+
+    public void Clear() => Volatile.Write(ref frame, null);
 
     protected override async Task ExecuteAsync(CancellationToken cancellation)
     {
@@ -29,7 +44,7 @@ sealed class CameraPipe : BackgroundService
             while (!cancellation.IsCancellationRequested)
             {
                 var pipe = NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.Out, NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, FrameSize * 2, security);
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, Quality.MaxFrameBytes * 2, security);
                 try { await pipe.WaitForConnectionAsync(cancellation); }
                 catch { await pipe.DisposeAsync(); throw; }
                 pipes.RemoveAll(task => task.IsCompleted);
@@ -43,16 +58,22 @@ sealed class CameraPipe : BackgroundService
     private async Task StreamFrames(NamedPipeServerStream pipe, CancellationToken cancellation)
     {
         await using var connection = pipe;
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
         Frame? previous = null;
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellation))
+            while (!cancellation.IsCancellationRequested)
             {
+                // Take the signal before reading the frame so a frame published in between still wakes us.
+                Task next = Volatile.Read(ref arrived).Task;
                 Frame? latest = Volatile.Read(ref frame);
-                if (latest == null || latest.Expires < Environment.TickCount64 || ReferenceEquals(previous, latest)) continue;
-                await pipe.WriteAsync(latest.Pixels, cancellation);
-                previous = latest;
+                if (latest != null && latest.Expires >= Environment.TickCount64 && !ReferenceEquals(previous, latest))
+                {
+                    await pipe.WriteAsync(latest.Header, cancellation);
+                    await pipe.WriteAsync(latest.Pixels, cancellation);
+                    previous = latest;
+                    continue;
+                }
+                await Task.WhenAny(next, Task.Delay(500, cancellation));
             }
         }
         catch (IOException) { /* The camera consumer closed its preview. */ }

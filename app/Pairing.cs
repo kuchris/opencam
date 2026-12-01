@@ -21,7 +21,7 @@ sealed class Pairing
         {
             offer = next;
             answer = null;
-            camera.Publish(null);
+            camera.Clear();
         }
     }
 
@@ -35,12 +35,12 @@ sealed class Pairing
         }
     }
 
-    public bool Publish(Guid id, byte[] pixels, CameraPipe camera)
+    public bool Publish(Guid id, byte[] pixels, int width, int height, CameraPipe camera)
     {
         lock (gate)
         {
             if (answer?.Id != id) return false;
-            camera.Publish(pixels);
+            camera.Publish(pixels, width, height);
             return true;
         }
     }
@@ -52,7 +52,7 @@ sealed class Pairing
             if (offer?.Id != id) return;
             offer = null;
             answer = null;
-            camera.Publish(null);
+            camera.Clear();
         }
     }
 
