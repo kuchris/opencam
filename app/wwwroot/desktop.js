@@ -1,11 +1,18 @@
 import { api, delay, gatherIce } from "./common.js";
 
+const main = document.querySelector("main");
 const video = document.querySelector("#video");
 const status = document.querySelector("#status");
+const stats = document.querySelector("#stats");
 const width = 640;
 const height = 360;
 let current;
 let closed = false;
+
+function show(state, message) {
+    main.dataset.state = state;
+    status.textContent = message;
+}
 
 async function downloadProfile() {
     const blob = await (await api("/desktop/profile")).blob();
@@ -22,6 +29,7 @@ function reset() {
     old?.reader?.cancel().catch(() => {});
     old?.peer.close();
     video.srcObject = null;
+    stats.textContent = "";
 }
 
 function toNv12(rgba) {
@@ -52,6 +60,7 @@ async function feedCamera(active, track) {
     const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true, alpha: false });
     const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
     active.reader = reader;
+    let frames = 0, since = performance.now();
     try {
         while (current === active) {
             const { value: frame, done } = await reader.read();
@@ -66,17 +75,24 @@ async function feedCamera(active, track) {
             } finally { frame.close(); }
             if (current !== active) return;
             await api(`/desktop/frame/${active.id}`, pixels);
-            status.textContent = "接收 iPhone 畫面";
+            if (main.dataset.state !== "live") show("live", "Receiving iPhone video");
+            frames++;
+            const now = performance.now();
+            if (now - since >= 1000) {
+                stats.textContent = `${width}×${height} · ${Math.round(frames * 1000 / (now - since))} fps`;
+                frames = 0;
+                since = now;
+            }
         }
     } catch {
-        if (current === active) status.textContent = "接收中斷。請喺 iPhone 重新開始傳送。";
+        if (current === active) show("error", "Video stopped. Start streaming again on the iPhone.");
     } finally { reader.releaseLock(); }
 }
 
 async function accept(offer) {
     reset();
     if (!globalThis.MediaStreamTrackProcessor) {
-        status.textContent = "未能處理影像。請更新 Microsoft Edge WebView2 Runtime。";
+        show("error", "Can't process video. Update the Microsoft Edge WebView2 Runtime.");
         return;
     }
     const active = { id: offer.id, peer: new RTCPeerConnection({ iceServers: [] }) };
@@ -86,24 +102,34 @@ async function accept(offer) {
             video.srcObject = new MediaStream([event.track]);
             feedCamera(active, event.track);
         };
-        status.textContent = "連接 iPhone…";
+        show("connecting", "Connecting to iPhone…");
         await active.peer.setRemoteDescription({ type: "offer", sdp: offer.sdp });
         const sdp = await gatherIce(active.peer, await active.peer.createAnswer());
         await api("/desktop/answer", { id: offer.id, sdp });
         active.peer.onconnectionstatechange = () => {
-            if (current === active && ["failed", "disconnected"].includes(active.peer.connectionState)) status.textContent = "等候 iPhone 重新連接";
+            if (current === active && ["failed", "disconnected"].includes(active.peer.connectionState)) show("connecting", "Waiting for iPhone to reconnect");
         };
     } catch {
-        if (current === active) status.textContent = "連線失敗。請喺 iPhone 重新開始傳送。";
+        if (current === active) show("error", "Connection failed. Start streaming again on the iPhone.");
     }
 }
 
-document.querySelector("#profile").addEventListener("click", () => downloadProfile().catch(() => { status.textContent = "下載憑證失敗。"; }));
+document.querySelector("#profile").addEventListener("click", () => downloadProfile().catch(() => show("error", "Couldn't download the certificate.")));
+const copy = document.querySelector("#copy");
+copy.addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(document.querySelector("#camera-name").textContent);
+        copy.textContent = "Copied";
+    } catch {
+        copy.textContent = "Couldn't copy";
+    }
+    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+});
 document.querySelector("#close").addEventListener("click", () => {
     closed = true;
     reset();
     api("/desktop/stop", {}).catch(() => {});
-    status.textContent = "OpenCam 已關閉";
+    show("idle", "OpenCam closed");
 });
 
 async function start() {
@@ -116,10 +142,10 @@ async function start() {
         if (offer?.id && offer.id !== lastOffer) await accept(offer);
         if (!offer && lastOffer) {
             reset();
-            status.textContent = "等候 iPhone";
+            show("waiting", "Waiting for iPhone");
         }
         lastOffer = offer?.id ?? null;
         await delay(300);
     }
 }
-start().catch(() => { if (!closed) status.textContent = "OpenCam 未連線。請由 Windows 重新開啟程式。"; });
+start().catch(() => { if (!closed) show("error", "OpenCam isn't running. Open it again on Windows."); });

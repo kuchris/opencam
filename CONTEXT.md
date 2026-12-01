@@ -1,21 +1,21 @@
 # OpenCam
 
-OpenCam 係自行開發嘅免費工具，用 iPhone 拍攝即時畫面，畀 Windows 上嘅會議使用。
+OpenCam is a free, self-built tool that uses an iPhone to capture live video for meetings on Windows.
 
-## 用語
+## Glossary
 
-**相機來源**
+**Camera source**
 
-拍攝會議畫面嘅 iPhone 相機。
+The iPhone camera that captures the meeting video.
 
-**會議攝影機**
+**Meeting camera**
 
-Windows 應用程式可以揀選並讀取畫面嘅 OpenCam 虛擬攝影機。OpenCam 開啟期間會提供呢部攝影機。
+The OpenCam virtual camera that Windows apps can select and read video from. It exists while OpenCam is open.
 
-**影像串流**
+**Video stream**
 
-iPhone 相機提供嘅連續畫面。會議收音由獨立嘅音訊來源提供。
+The continuous frames from the iPhone camera. Meeting audio comes from a separate audio source.
 
-**配對碼**
+**Pairing code**
 
-Windows 開啟 OpenCam 之後顯示嘅 QR code。iPhone 用呢個碼加入目前嘅 OpenCam 連線。
+The QR code Windows shows after OpenCam opens. The iPhone uses it to join the current OpenCam session.

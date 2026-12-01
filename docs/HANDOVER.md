@@ -2,7 +2,7 @@
 
 OpenCam turns an iPhone into a free, video-only webcam for meetings on Windows 11 x64. The user asked for one Windows app to open. `OpenCam.exe` shows the pairing QR code and the phone preview in its own window. Meeting audio uses a separate microphone.
 
-The implementation is on `main` at `fd312b8` (`Initial OpenCam Windows webcam app`). The latest build was installed on the development PC. [README.md](../README.md) has the Cantonese user guide, [CONTEXT.md](../CONTEXT.md) has the glossary, and [the ADRs](adr/) explain the Windows camera and browser choices.
+The implementation is on `main` at `fd312b8` (`Initial OpenCam Windows webcam app`). The latest build was installed on the development PC. [README.md](../README.md) has the user guide, [CONTEXT.md](../CONTEXT.md) has the glossary, and [the ADRs](adr/) explain the Windows camera and browser choices.
 
 ## Build and run
 
@@ -10,7 +10,7 @@ The implementation is on `main` at `fd312b8` (`Initial OpenCam Windows webcam ap
 2. From the repository root, run `Build-OpenCam.cmd`. The output goes to `build\windows-x64`.
 3. Close OpenCam before running `Install-OpenCam.cmd`. Setup requires administrator approval and places the app in `%ProgramFiles%\OpenCam`. It registers `OpenCamSource.dll` under HKLM so Windows Camera Frame Server can load it from a protected path. It adds an inbound firewall rule for the app on TCP 8765, scoped to `Private` networks and `LocalSubnet`.
 4. Connect both devices to the same reachable subnet and use the **Private** network profile on Windows. Open `%ProgramFiles%\OpenCam\OpenCam.exe` as the Windows account that will host the meeting. If Windows picked the wrong adapter, pass `--ip <Windows LAN IPv4>` to `OpenCam.exe`.
-5. The first time, download `OpenCam-Trust.mobileconfig` under **首次連接** in the Windows window and follow the README to install and trust it on the iPhone. Scan the current QR code, open the page in the iPhone browser, tap **開始傳送**, and allow the camera. Keep the OpenCam window open during use. The camera is called **OpenCam (Windows Virtual Camera)** in Windows Settings and camera pickers.
+5. The first time, download `OpenCam-Trust.mobileconfig` under **First time? Install the certificate** in the Windows window and follow the README to install and trust it on the iPhone. Scan the current QR code, open the page in the iPhone browser, tap **Start streaming**, and allow the camera. Keep the OpenCam window open during use. The camera is called **OpenCam (Windows Virtual Camera)** in Windows Settings and camera pickers.
 
 Closing the OpenCam window ends the normal camera session. `Install-OpenCam.cmd -Uninstall` removes the installed app, COM registration, and firewall rule. The iPhone trust profile is managed on the phone.
 
@@ -40,4 +40,4 @@ With OpenCam closed, run these native checks from a normal PowerShell window und
 .\build\windows-x64\OpenCam.CameraHost.exe --verify-session
 ```
 
-If Windows shows moving color bars, the virtual camera is active and is using its fallback. A live image in the OpenCam window with **接收 iPhone 畫面** points to the NV12 upload and named-pipe path between `desktop.js`, `CameraPipe.cs`, and `OpenCamSource.cpp`. If the window is still waiting for video, check the current HTTPS QR, the trusted iPhone profile and camera permission, the selected Windows LAN address, and the **Private** firewall profile. If Windows cannot list the camera, start with `--verify-session` and the COM registration in [Install-OpenCam.ps1](../Install-OpenCam.ps1).
+If Windows shows moving color bars, the virtual camera is active and is using its fallback. A live image in the OpenCam window with **Receiving iPhone video** points to the NV12 upload and named-pipe path between `desktop.js`, `CameraPipe.cs`, and `OpenCamSource.cpp`. If the window is still waiting for video, check the current HTTPS QR, the trusted iPhone profile and camera permission, the selected Windows LAN address, and the **Private** firewall profile. If Windows cannot list the camera, start with `--verify-session` and the COM registration in [Install-OpenCam.ps1](../Install-OpenCam.ps1).

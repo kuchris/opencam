@@ -1,26 +1,72 @@
 <!doctype html>
-<html lang="zh-Hant-HK">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenCam</title>
 <link rel="stylesheet" href="/styles.css">
-<main class="desktop">
-    <header><h1>OpenCam</h1><button id="close" class="secondary">關閉 OpenCam</button></header>
+<main class="desktop" data-state="waiting">
+    <header class="bar">
+        <div class="brand">
+            <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5 21 7.5v9l-5.5-3z"/></svg>
+            <h1>OpenCam</h1>
+        </div>
+        <div class="bar-end">
+            <p class="chip" role="status"><span class="dot"></span><span id="status">Waiting for iPhone</span></p>
+            <button id="close" class="quiet small" type="button">Close</button>
+        </div>
+    </header>
+
     <div class="console">
-        <section class="view" aria-label="iPhone 預覽">
-            <video id="video" autoplay playsinline muted></video>
-            <p id="status" role="status">等候 iPhone</p>
-        </section>
-        <section class="pairing">
-            <h2>連接 iPhone</h2>
-            <img id="qr" alt="用 iPhone 相機掃描 OpenCam 配對碼" hidden>
-            <p>用 iPhone 相機掃碼，再用 Safari 或 Chrome 開啟。</p>
-            <details>
-                <summary>首次連接</summary>
-                <p>下載 OpenCam 憑證設定檔，傳到 iPhone 並安裝。然後喺 iPhone 設定開啟本機憑證信任。</p>
-                <button id="profile" class="secondary">下載憑證設定檔</button>
+        <div class="stage">
+            <section class="view" aria-label="iPhone preview">
+                <video id="video" autoplay playsinline muted></video>
+                <div class="placeholder">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+                    <p class="placeholder-title">No video yet</p>
+                    <p>Scan the pairing code with your iPhone, then tap Start streaming.</p>
+                </div>
+                <span class="live-badge">LIVE</span>
+                <span id="stats" class="stats"></span>
+            </section>
+
+            <section class="card meeting">
+                <div>
+                    <h2>Choose this camera in your meeting app</h2>
+                    <p>In the camera settings of Teams, Zoom, Google Meet and others</p>
+                </div>
+                <div class="camera-name">
+                    <span id="camera-name">OpenCam (Windows Virtual Camera)</span>
+                    <button id="copy" class="ghost small" type="button">Copy</button>
+                </div>
+            </section>
+        </div>
+
+        <aside class="side">
+            <section class="card pair">
+                <h2>Connect your iPhone</h2>
+                <div class="qr-frame"><img id="qr" alt="OpenCam pairing code to scan with the iPhone camera" hidden></div>
+                <ol class="steps">
+                    <li>Scan the code with the iPhone Camera app</li>
+                    <li>Open the link in Safari or Chrome</li>
+                    <li>Tap Start streaming and allow the camera</li>
+                </ol>
+            </section>
+
+            <section class="card connected">
+                <h2>iPhone connected</h2>
+                <p>Video is reaching the Windows camera. Keep this window open during your meeting.</p>
+            </section>
+
+            <details class="card setup">
+                <summary>First time? Install the certificate</summary>
+                <ol class="steps">
+                    <li>Download the profile and send it to your iPhone, for example as an email attachment</li>
+                    <li>Settings → Profile Downloaded → Install</li>
+                    <li>Settings → General → About → Certificate Trust Settings, then turn on OpenCam Local Camera</li>
+                </ol>
+                <button id="profile" class="ghost" type="button">Download certificate profile</button>
             </details>
-        </section>
+        </aside>
     </div>
 </main>
 <script type="module" src="/desktop.js"></script>

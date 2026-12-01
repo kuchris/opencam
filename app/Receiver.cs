@@ -98,19 +98,19 @@ static class Receiver
         app.MapPost("/desktop/stop", (IHostApplicationLifetime lifetime) => { lifetime.StopApplication(); return Results.Ok(); });
 
         string localCamera = Path.Combine(AppContext.BaseDirectory, "OpenCam.CameraHost.exe");
-        if (!File.Exists(localCamera)) throw new FileNotFoundException("搵唔到 OpenCam 攝影機元件，請重新安裝。", localCamera);
+        if (!File.Exists(localCamera)) throw new FileNotFoundException("The OpenCam camera component is missing. Reinstall OpenCam.", localCamera);
         await app.StartAsync(stopping);
         using var native = Process.Start(new ProcessStartInfo(localCamera)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             CreateNoWindow = true,
-        }) ?? throw new InvalidOperationException("Windows 未能開啟 OpenCam 攝影機元件。");
+        }) ?? throw new InvalidOperationException("Windows couldn't start the OpenCam camera component.");
         try
         {
             var banner = await native.StandardOutput.ReadLineAsync(stopping);
             if (banner == null || !banner.StartsWith("OpenCam is running.", StringComparison.Ordinal))
-                throw new InvalidOperationException("未能啟動虛擬攝影機。請重新安裝 OpenCam，再檢查 Windows 相機權限。");
+                throw new InvalidOperationException("Couldn't start the virtual camera. Reinstall OpenCam, then check the Windows camera privacy settings.");
             ready(new Uri(desktopUrl));
             var shutdown = app.WaitForShutdownAsync(stopping);
             if (await Task.WhenAny(shutdown, native.WaitForExitAsync()) != shutdown)

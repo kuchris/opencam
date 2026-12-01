@@ -1,5 +1,5 @@
-# 用 Windows Media Foundation 提供虛擬攝影機
+# Provide the virtual camera with Windows Media Foundation
 
-OpenCam 用 Windows 11 Media Foundation 註冊目前使用者嘅虛擬攝影機，Windows 攝影機應用程式可以直接開啟佢。呢個選擇將 Windows 11 定為最低版本，換取 OpenCam 自己提供攝影機裝置，減少安裝及操作第三方攝影機程式嘅步驟。Windows Camera Frame Server 會載入 OpenCam 嘅媒體來源，所以首次安裝需要管理員權限登記 COM 元件。
+OpenCam uses Windows 11 Media Foundation to register a virtual camera for the current user, which Windows camera apps can open directly. This makes Windows 11 the minimum version, in exchange for OpenCam providing its own camera device and avoiding third-party camera software. Windows Camera Frame Server loads OpenCam's media source, so the first install needs administrator rights to register the COM component.
 
-[Microsoft 虛擬攝影機 API](https://learn.microsoft.com/en-us/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera) · [Microsoft 虛擬攝影機範例](https://github.com/microsoft/Windows-Camera/tree/master/Samples/VirtualCamera)
+[Microsoft virtual camera API](https://learn.microsoft.com/en-us/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera) · [Microsoft virtual camera sample](https://github.com/microsoft/Windows-Camera/tree/master/Samples/VirtualCamera)

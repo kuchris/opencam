@@ -21,7 +21,7 @@ sealed class OpenCamWindow : Form
     readonly Label startup = new()
     {
         Dock = DockStyle.Fill,
-        Text = "正在開啟 OpenCam…",
+        Text = "Starting OpenCam…",
         TextAlign = ContentAlignment.MiddleCenter,
         ForeColor = Color.White,
         BackColor = Color.FromArgb(20, 27, 26),
@@ -69,13 +69,13 @@ sealed class OpenCamWindow : Form
                 view.CoreWebView2.NavigationCompleted += (_, navigation) =>
                 {
                     if (navigation.IsSuccess) startup.Visible = false;
-                    else if (!closing) startup.Text = "未能載入配對頁。請關閉後再開 OpenCam。";
+                    else if (!closing) startup.Text = "Couldn't load the pairing page. Close OpenCam and open it again.";
                 };
                 view.Source = desktop;
             }
             ExitCode = await receiver;
             if (ExitCode != 0 && !closing)
-                MessageBox.Show(this, "虛擬攝影機已停止。請重新開啟 OpenCam。", Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "The virtual camera stopped. Open OpenCam again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         catch (OperationCanceledException) when (closing) { }
         catch (Exception error)
@@ -83,7 +83,7 @@ sealed class OpenCamWindow : Form
             ExitCode = 1;
             if (!closing)
                 MessageBox.Show(this, error is WebView2RuntimeNotFoundException
-                    ? "請安裝 Microsoft Edge WebView2 Runtime，再開啟 OpenCam。"
+                    ? "Install the Microsoft Edge WebView2 Runtime, then open OpenCam again."
                     : error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         if (!IsDisposed && !closing) Close();

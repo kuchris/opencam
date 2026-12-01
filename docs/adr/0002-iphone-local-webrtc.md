@@ -1,7 +1,7 @@
-# 用 iPhone 瀏覽器同 WebRTC 傳送畫面
+# Stream from the iPhone browser with WebRTC
 
-iPhone 掃碼後用瀏覽器開相機，畫面經區域網絡直接傳到 Windows，再交俾 OpenCam 虛擬攝影機。手機配對頁由 Windows 經 HTTPS 提供，首次連線需要喺 iPhone 安裝同信任該部電腦嘅 OpenCam 憑證。
+After scanning the code, the iPhone opens its camera in the browser and sends video over the local network directly to Windows, which hands it to the OpenCam virtual camera. Windows serves the phone pairing page over HTTPS, so the first connection requires installing and trusting that PC's OpenCam certificate on the iPhone.
 
-首輪真機驗證亦確認 iOS Chrome 可以配對同傳送畫面。
+The first round of real-device testing confirmed that iOS Chrome can pair and stream.
 
-Windows 將接收頁嵌入 OpenCam 嘅 WebView2 視窗，配對同虛擬攝影機由同一個程式啟動同關閉。呢個選擇需要 WebView2 Runtime，並將配對、預覽同攝影機生命週期放喺同一個 Windows 視窗。
+Windows embeds the receiver page in OpenCam's WebView2 window, so pairing and the virtual camera start and stop with the same program. This requires the WebView2 Runtime and keeps pairing, preview, and camera lifetime in one Windows window.
