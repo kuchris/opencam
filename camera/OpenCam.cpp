@@ -217,8 +217,8 @@ HRESULT RunCamera(bool verifySession)
     RETURN_IF_FAILED(StartCamera(session));
     if (!verifySession)
     {
-        std::wprintf(L"OpenCam is running. Choose OpenCam in your Windows camera app.\n"
-                     L"Press Enter to close the camera.\n");
+        // OpenCam.exe waits for this line, then closes stdin to stop the camera.
+        std::wprintf(L"OpenCam is running.\n");
         std::fflush(stdout);
         std::getwchar();
         return CloseCamera(session);
@@ -246,7 +246,7 @@ HRESULT Run(std::wstring_view command)
     if (command == L"--check") return CheckCamera();
     if (command == L"--verify-session") return RunCamera(true);
     if (command.empty()) return RunCamera(false);
-    std::fwprintf(stderr, L"Usage: OpenCam.exe [--self-test | --verify-session | --check]\n");
+    std::fwprintf(stderr, L"Usage: OpenCam.CameraHost.exe [--self-test | --verify-session | --check]\n");
     return E_INVALIDARG;
 }
 }
@@ -263,10 +263,5 @@ int wmain(int argc, wchar_t** argv)
         MFShutdown();
     }
     CoUninitialize();
-    if (FAILED(result) && argc == 1 && GetConsoleWindow())
-    {
-        std::fwprintf(stderr, L"Press Enter to exit.\n");
-        std::getwchar();
-    }
     return FAILED(result) ? 1 : 0;
 }

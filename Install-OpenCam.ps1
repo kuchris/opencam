@@ -24,11 +24,9 @@ $appDirectory = Join-Path $env:ProgramFiles 'OpenCam'
 $classKey = 'SOFTWARE\Classes\CLSID\{A0DD165D-43A5-4A9B-934A-0E411FFB5555}'
 $dllPath = Join-Path $appDirectory 'OpenCamSource.dll'
 $exePath = Join-Path $appDirectory 'OpenCam.exe'
-$legacyDirectory = Join-Path $appDirectory 'Phone'
 $firewallRule = 'OpenCamPhone-LAN-TCP-8765'
 $webFiles = @('common.js', 'desktop.html', 'desktop.js', 'phone.html', 'phone.js', 'styles.css')
 $webDirectory = Join-Path $appDirectory 'wwwroot'
-$legacyWebDirectory = Join-Path $legacyDirectory 'wwwroot'
 $appFiles = @('OpenCam.exe', 'OpenCam.CameraHost.exe', 'OpenCamSource.dll', 'WebView2Loader.dll')
 
 function Copy-ChangedFile($source, $target) {
@@ -48,15 +46,13 @@ function Remove-OpenCamFiles($base, $fileNames) {
     }
 }
 
-if (Get-Process -Name OpenCam,OpenCamPhone,OpenCam.CameraHost -ErrorAction SilentlyContinue) {
+if (Get-Process -Name OpenCam,OpenCam.CameraHost -ErrorAction SilentlyContinue) {
     throw 'Close OpenCam before running setup.'
 }
 
 if ($Uninstall) {
     [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree($classKey, $false)
     Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    Remove-OpenCamFiles $legacyWebDirectory $webFiles
-    Remove-OpenCamFiles $legacyDirectory @('OpenCamPhone.exe')
     Remove-OpenCamFiles $webDirectory $webFiles
     Remove-OpenCamFiles $appDirectory $appFiles
     Write-Host 'OpenCam was uninstalled.'
@@ -92,6 +88,4 @@ if ($rule) {
         -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet `
         -Protocol TCP -LocalPort 8765 -Program $exePath | Out-Null
 }
-Remove-OpenCamFiles $legacyWebDirectory $webFiles
-Remove-OpenCamFiles $legacyDirectory @('OpenCamPhone.exe')
 Write-Host "OpenCam was installed in $appDirectory."

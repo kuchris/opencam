@@ -6,14 +6,6 @@ static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Contains("--no-browser"))
-            return Receiver.RunAsync(args, session =>
-            {
-                Console.WriteLine($"Windows: {session.Desktop}");
-                Console.WriteLine($"iPhone:   {session.Phone}");
-                Console.WriteLine("OpenCam is running.");
-            }).GetAwaiter().GetResult();
-
         ApplicationConfiguration.Initialize();
         using var window = new OpenCamWindow(args);
         Application.Run(window);
@@ -54,7 +46,7 @@ sealed class OpenCamWindow : Form
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        var session = new TaskCompletionSource<ReceiverSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var session = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             string dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenCam", "WebView2");
@@ -65,7 +57,7 @@ sealed class OpenCamWindow : Form
             receiver = Task.Run(() => Receiver.RunAsync(args, result => session.TrySetResult(result), stopping.Token));
             if (await Task.WhenAny(session.Task, receiver) == session.Task && !IsDisposed && !closing)
             {
-                var desktop = (await session.Task).Desktop;
+                var desktop = await session.Task;
                 view.CoreWebView2.NavigationStarting += (_, navigation) =>
                 {
                     if (!Uri.TryCreate(navigation.Uri, UriKind.Absolute, out Uri? target) ||

@@ -12,13 +12,13 @@
 ## 用 iPhone 傳畫面
 
 1. 將 iPhone 同 Windows 接上互通嘅區域網絡，Windows 可以用網線。Windows 網絡設定檔要係 **私人**，同一個路由器嘅訪客 Wi-Fi 可能會隔開裝置。
-2. 由 Windows 開啟 `%ProgramFiles%\OpenCam\OpenCam.exe`，亦可用 `Start-OpenCam.cmd`。同一個 OpenCam 視窗會顯示配對碼同手機預覽，會議期間保持視窗開啟。
+2. 由 Windows 開啟 `%ProgramFiles%\OpenCam\OpenCam.exe`。同一個 OpenCam 視窗會顯示配對碼同手機預覽，會議期間保持視窗開啟。
 3. 第一次用，喺 Windows 配對頁展開 **首次連接**，下載 `OpenCam-Trust.mobileconfig`。用你信任嘅方法將檔案傳到 iPhone，例如喺 iPhone Mail 開啟自己寄出嘅附件。喺 **設定 → 已下載描述檔** 安裝，然後喺 **設定 → 一般 → 關於本機 → 憑證信任設定** 開啟 **OpenCam Local Camera** 嘅信任。完成後，同一部 Windows 可以沿用呢個設定。[Apple 安裝描述檔](https://support.apple.com/en-us/102400) · [Apple 憑證信任設定](https://support.apple.com/en-us/102390)
 4. 用 iPhone 相機掃 Windows 上嘅配對碼，用 Safari 或 iOS Chrome 開啟，撳 **開始傳送** 並允許用相機。保持瀏覽器開喺呢一頁。iOS Chrome 已經實機驗證。
 5. 喺 Windows **設定 → 藍牙與裝置 → 攝影機** 預覽 **OpenCam (Windows Virtual Camera)**，或者喺會議程式揀呢部攝影機。iPhone 未連上或者停止傳送時，會顯示測試彩條。
 6. 關閉 OpenCam 視窗，攝影機會從 Windows 清單移除。
 
-如果 QR code 用咗另一張網卡嘅位址，可以用 `Start-OpenCam.cmd --ip <Windows 區網 IPv4>` 指定 iPhone 可以連到嘅 Windows 位址。
+如果 QR code 用咗另一張網卡嘅位址，可以喺 PowerShell 用 `& "$env:ProgramFiles\OpenCam\OpenCam.exe" --ip <Windows 區網 IPv4>` 指定 iPhone 可以連到嘅 Windows 位址。
 
 ## 驗證同移除
 

@@ -17,12 +17,12 @@ if errorlevel 1 exit /b 1
 if not exist "%output%" mkdir "%output%"
 if not exist "%output%" exit /b 1
 pushd "%output%"
-cl /nologo /std:c++20 /W4 /EHsc /permissive- /MT /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /LD "%root%src\OpenCamSource.cpp" /link /OUT:OpenCamSource.dll /DEF:"%root%src\OpenCamSource.def" mfplat.lib mf.lib mfuuid.lib ole32.lib uuid.lib
+cl /nologo /std:c++20 /W4 /EHsc /permissive- /MT /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /LD "%root%camera\OpenCamSource.cpp" /link /OUT:OpenCamSource.dll /DEF:"%root%camera\OpenCamSource.def" mfplat.lib mf.lib mfuuid.lib ole32.lib uuid.lib
 if errorlevel 1 goto build_failed
-cl /nologo /std:c++20 /W4 /EHsc /permissive- /MT /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX "%root%src\OpenCam.cpp" /link /OUT:OpenCam.CameraHost.exe mfplat.lib mf.lib mfreadwrite.lib mfuuid.lib mfsensorgroup.lib ole32.lib user32.lib
+cl /nologo /std:c++20 /W4 /EHsc /permissive- /MT /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX "%root%camera\OpenCam.cpp" /link /OUT:OpenCam.CameraHost.exe mfplat.lib mf.lib mfreadwrite.lib mfuuid.lib mfsensorgroup.lib ole32.lib user32.lib
 if errorlevel 1 goto build_failed
 popd
-dotnet publish "%root%phone\OpenCam.Phone.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -o "%output%"
+dotnet publish "%root%app\OpenCam.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -o "%output%"
 if errorlevel 1 exit /b 1
 echo Built OpenCam in "%output%".
 exit /b 0

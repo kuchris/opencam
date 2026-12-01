@@ -4,15 +4,12 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using QRCoder;
 
-sealed record ReceiverSession(Uri Desktop, string Phone);
-
 static class Receiver
 {
     const int desktopPort = 8764;
     const int phonePort = 8765;
-    const string cameraMutex = "Local\\OpenCam-A0DD165D-43A5-4A9B-934A-0E411FFB5555";
 
-    public static async Task<int> RunAsync(string[] args, Action<ReceiverSession> ready, CancellationToken stopping = default)
+    public static async Task<int> RunAsync(string[] args, Action<Uri> ready, CancellationToken stopping = default)
     {
         int ipOption = Array.IndexOf(args, "--ip");
         IPAddress address = ipOption >= 0 && ipOption + 1 < args.Length
@@ -103,54 +100,36 @@ static class Receiver
         string localCamera = Path.Combine(AppContext.BaseDirectory, "OpenCam.CameraHost.exe");
         if (!File.Exists(localCamera)) throw new FileNotFoundException("搵唔到 OpenCam 攝影機元件，請重新安裝。", localCamera);
         await app.StartAsync(stopping);
-        using var native = CameraIsRunning() ? null :
-            Process.Start(new ProcessStartInfo(localCamera)
-            {
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true,
-            }) ?? throw new InvalidOperationException("Windows 未能開啟 OpenCam 攝影機元件。");
+        using var native = Process.Start(new ProcessStartInfo(localCamera)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
+        }) ?? throw new InvalidOperationException("Windows 未能開啟 OpenCam 攝影機元件。");
         try
         {
-            if (native != null)
-            {
-                var banner = await native.StandardOutput.ReadLineAsync(stopping);
-                if (banner == null || !banner.StartsWith("OpenCam is running.", StringComparison.Ordinal))
-                    throw new InvalidOperationException("未能啟動虛擬攝影機。請重新安裝 OpenCam，再檢查 Windows 相機權限。");
-            }
-            ready(new ReceiverSession(new Uri(desktopUrl), phoneUrl));
+            var banner = await native.StandardOutput.ReadLineAsync(stopping);
+            if (banner == null || !banner.StartsWith("OpenCam is running.", StringComparison.Ordinal))
+                throw new InvalidOperationException("未能啟動虛擬攝影機。請重新安裝 OpenCam，再檢查 Windows 相機權限。");
+            ready(new Uri(desktopUrl));
             var shutdown = app.WaitForShutdownAsync(stopping);
-            var cameraClosed = native != null ? native.WaitForExitAsync() : WaitForCameraToClose(app.Lifetime.ApplicationStopping);
-            if (await Task.WhenAny(shutdown, cameraClosed) != shutdown)
+            if (await Task.WhenAny(shutdown, native.WaitForExitAsync()) != shutdown)
             {
                 app.Lifetime.StopApplication();
                 await shutdown;
-                return native?.ExitCode ?? 0;
+                return native.ExitCode;
             }
             return 0;
         }
         finally
         {
-            if (native is { HasExited: false })
+            if (!native.HasExited)
             {
                 native.StandardInput.Close();
                 if (!native.WaitForExit(4000)) native.Kill();
             }
         }
 
-    }
-
-    static bool CameraIsRunning()
-    {
-        if (!Mutex.TryOpenExisting(cameraMutex, out var mutex)) return false;
-        mutex.Dispose();
-        return true;
-    }
-
-    static async Task WaitForCameraToClose(CancellationToken stopping)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
-        while (CameraIsRunning() && await timer.WaitForNextTickAsync(stopping)) { }
     }
 
     static IPAddress FindNetworkAddress()
