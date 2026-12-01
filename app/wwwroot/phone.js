@@ -1,5 +1,8 @@
+// iPhone page: opens the camera at the quality chosen on Windows and streams it over WebRTC.
 import { api, delay, gatherIce } from "./common.js";
+import { describeSent, findVideoStats } from "./stats.js";
 import { openCamera as openCameraMode } from "./video.js";
+import { ScreenWakeLock } from "./wake-lock.js";
 
 const main = document.querySelector("main");
 const button = document.querySelector("#start");
@@ -8,8 +11,10 @@ const video = document.querySelector("#video");
 const status = document.querySelector("#status");
 const hint = document.querySelector("#hint");
 const idleHint = hint.textContent;
-let session;
-let wakeLock = null;
+const wakeLock = new ScreenWakeLock();
+
+// The current streaming session: { id, peer, stream, sender }.
+let session = null;
 // Video quality chosen in the OpenCam window on Windows, from /phone/quality.
 let quality = null;
 
@@ -18,17 +23,11 @@ function show(state, message) {
     status.textContent = message;
 }
 
-async function keepAwake() {
-    if (!session || wakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
-    try {
-        wakeLock = await navigator.wakeLock.request("screen");
-        wakeLock.addEventListener("release", () => { wakeLock = null; });
-    } catch { wakeLock = null; }
-}
-
-function allowSleep() {
-    wakeLock?.release().catch(() => {});
-    wakeLock = null;
+async function loadQuality() {
+    const next = await (await api("/phone/quality")).json();
+    const changed = next.id !== quality?.id;
+    quality = next;
+    return changed;
 }
 
 function openCamera() {
@@ -47,11 +46,8 @@ async function reopenCamera(active) {
     watchTrack(active, track);
 }
 
-async function loadQuality() {
-    const next = await (await api("/phone/quality")).json();
-    const changed = next.id !== quality?.id;
-    quality = next;
-    return changed;
+function watchTrack(active, track) {
+    track.addEventListener("ended", () => { if (session === active && active.stream.getVideoTracks()[0] === track) stop(); });
 }
 
 // The browser's default bitrate cap is far below what 1080p needs on a local network.
@@ -66,18 +62,12 @@ async function applyBitrate(active) {
 // Shows what the camera really delivers and what WebRTC sends, so a frame-rate limit is visible.
 async function describeStream(active) {
     const track = active.stream.getVideoTracks()[0];
-    const camera = track?.getSettings() ?? {};
-    const fastest = track?.getCapabilities?.().frameRate?.max;
-    const report = await active.peer.getStats().catch(() => null);
-    const outbound = report && [...report.values()].find(entry => entry.type === "outbound-rtp" && entry.kind === "video");
-    let text = `Camera ${camera.width}×${camera.height} · ${Math.round(camera.frameRate ?? 0)} fps`;
-    if (fastest) text += ` (max ${Math.round(fastest)})`;
-    if (outbound?.frameWidth) text += ` · sending ${outbound.frameWidth}×${outbound.frameHeight} · ${Math.round(outbound.framesPerSecond ?? 0)} fps`;
-    const limit = outbound?.qualityLimitationReason;
-    if (limit && limit !== "none") text += ` (limited by ${limit === "cpu" ? "iPhone CPU" : limit})`;
+    const outbound = findVideoStats(await active.peer.getStats().catch(() => null), "outbound-rtp");
+    const text = describeSent(track?.getSettings() ?? {}, track?.getCapabilities?.().frameRate?.max, outbound);
     if (session === active) hint.textContent = text;
 }
 
+// Every 2 s: follow a quality change made on Windows, and refresh the readout.
 async function followQuality(active) {
     while (session === active) {
         await delay(2000);
@@ -100,7 +90,7 @@ function stop(message = "Stopped", state = "idle") {
         old.stream?.getTracks().forEach(track => track.stop());
         api(`/phone/stop/${old.id}`, {}).catch(() => {});
     }
-    allowSleep();
+    wakeLock.release();
     hint.textContent = idleHint;
     video.srcObject = null;
     show(state, message);
@@ -108,8 +98,14 @@ function stop(message = "Stopped", state = "idle") {
     button.disabled = false;
 }
 
-function watchTrack(active, track) {
-    track.addEventListener("ended", () => { if (session === active && active.stream.getVideoTracks()[0] === track) stop(); });
+// Waits up to about 19 s for Windows to answer the offer.
+async function waitForAnswer(active) {
+    for (let attempt = 0; attempt < 75 && session === active; attempt++) {
+        const { answer } = await (await api(`/phone/answer/${active.id}`)).json();
+        if (session !== active || answer) return answer;
+        await delay(250);
+    }
+    return null;
 }
 
 async function send() {
@@ -125,7 +121,7 @@ async function send() {
         const track = active.stream.getVideoTracks()[0];
         watchTrack(active, track);
         active.sender = active.peer.addTrack(track, active.stream);
-        keepAwake();
+        wakeLock.keep();
         show("connecting", "Connecting to Windows…");
         button.textContent = "Stop streaming";
         button.disabled = false;
@@ -142,20 +138,17 @@ async function send() {
         const sdp = await gatherIce(active.peer, await active.peer.createOffer());
         if (session !== active) return;
         await api("/phone/offer", { id: active.id, sdp });
-        for (let attempt = 0; attempt < 75 && session === active; attempt++) {
-            const { answer } = await (await api(`/phone/answer/${active.id}`)).json();
-            if (session !== active) return;
-            if (answer) {
-                await active.peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
-                setTimeout(() => {
-                    if (session === active && active.peer.connectionState !== "connected") stop("Can't reach Windows. Check the local network and try again.", "error");
-                }, 16000);
-                followQuality(active);
-                return;
-            }
-            await delay(250);
+        const answer = await waitForAnswer(active);
+        if (session !== active) return;
+        if (!answer) {
+            stop("Windows didn't respond. Open OpenCam on the PC.", "error");
+            return;
         }
-        if (session === active) stop("Windows didn't respond. Open OpenCam on the PC.", "error");
+        await active.peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+        setTimeout(() => {
+            if (session === active && active.peer.connectionState !== "connected") stop("Can't reach Windows. Check the local network and try again.", "error");
+        }, 16000);
+        followQuality(active);
     } catch (error) {
         if (session === active) stop(error.name === "NotAllowedError" ? "Allow camera access for this browser on the iPhone." : "Couldn't start. Scan the pairing code on Windows again.", "error");
     }
@@ -177,7 +170,6 @@ async function switchCamera() {
 
 button.addEventListener("click", () => session ? stop() : send());
 flip.addEventListener("click", switchCamera);
-document.addEventListener("visibilitychange", keepAwake);
 window.addEventListener("pagehide", () => stop());
 if (!navigator.mediaDevices?.getUserMedia || !location.hash) {
     button.disabled = true;

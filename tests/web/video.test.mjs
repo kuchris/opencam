@@ -1,7 +1,34 @@
 // Run with: node --test "tests/web/*.test.mjs"
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cameraRequests, i420ToNv12, openCamera, toNv12 } from "../../app/wwwroot/video.js";
+import { cameraRequests, chooseFrameSize, i420ToNv12, openCamera, toNv12 } from "../../app/wwwroot/video.js";
+
+describe("chooseFrameSize", () => {
+    const accepted = new Set(["1920x1080", "1280x720"]);
+    const output1080 = { width: 1920, height: 1080 };
+
+    it("passes a smaller accepted size through for the camera to scale", () => {
+        assert.deepEqual(chooseFrameSize({ width: 1280, height: 720 }, output1080, accepted), { width: 1280, height: 720 });
+    });
+
+    it("keeps an incoming frame that already matches the output", () => {
+        assert.deepEqual(chooseFrameSize({ width: 1920, height: 1080 }, output1080, accepted), output1080);
+    });
+
+    it("scales sizes the camera doesn't accept, such as portrait video", () => {
+        assert.deepEqual(chooseFrameSize({ width: 1080, height: 1920 }, output1080, accepted), output1080);
+        assert.deepEqual(chooseFrameSize({ width: 640, height: 480 }, output1080, accepted), output1080);
+    });
+
+    it("never sends more than the chosen output", () => {
+        const output720 = { width: 1280, height: 720 };
+        assert.deepEqual(chooseFrameSize({ width: 1920, height: 1080 }, output720, accepted), output720);
+    });
+
+    it("uses the output size when the frame has no size", () => {
+        assert.deepEqual(chooseFrameSize(undefined, output1080, accepted), output1080);
+    });
+});
 
 function solid(width, height, [r, g, b]) {
     const rgba = new Uint8Array(width * height * 4);

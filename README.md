@@ -170,8 +170,8 @@ While the iPhone is streaming, this reports how many samples per second the Wind
 ```
 
 This runs four groups of tests:
-- **C# tests** (`tests/OpenCam.Tests`, xUnit) for quality presets, pairing, the local certificate's name constraints and pipe framing. They also check that the pipe protocol, camera formats, CLSID and firewall port match across C#, C++ and PowerShell.
-- **Web tests** (`tests/web`, Node's built-in runner) for colour conversion and how the iPhone page picks a 60 fps camera mode.
+- **C# tests** (`tests/OpenCam.Tests`, xUnit) for quality presets, pairing, the local certificate's name constraints, pipe framing, and the web server's endpoints, run in memory. They also check that the pipe protocol, camera formats, CLSID and firewall port match across C#, C++ and PowerShell.
+- **Web tests** (`tests/web`, Node's built-in runner) for colour conversion, frame sizes, the rate readouts, and how the iPhone page picks a 60 fps camera mode.
 - **Setup tests** (`tests/setup`) for how `Install-OpenCam.ps1` copies, replaces and removes files, including a DLL that Windows has loaded. They run in temporary folders and don't need admin rights.
 - **Native self-test** of the camera DLL. It's skipped if OpenCam is open or nothing has been built yet.
 
@@ -190,9 +190,9 @@ This removes the app, the media source registration and the firewall rule. On th
 ## Project layout
 
 ```
-app/                 OpenCam.exe: WinForms + WebView2 window, Kestrel server, pairing, HTTPS
+app/                 OpenCam.exe: WinForms + WebView2 window, web server and APIs, pairing, HTTPS
   wwwroot/           Windows receiver page and iPhone streaming page
-camera/              Native C++: virtual camera host and Media Foundation media source
+camera/              Native C++: Media Foundation media source (OpenCamSource.dll) and camera host
 docs/adr/            Architecture decision records
 tests/OpenCam.Tests/ C# tests
 tests/web/           Tests for the pages' video helpers (app/wwwroot/video.js)

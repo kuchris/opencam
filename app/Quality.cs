@@ -21,6 +21,10 @@ sealed record Quality(string Id, string Label, int Width, int Height, int Frames
         .OrderByDescending(size => size.Width * size.Height)
         .ToArray();
 
+    // FrameSizes as the pages read it: [{ width, height }, ...].
+    public static object[] FrameSizesForPages { get; } =
+        FrameSizes.Select(size => (object)new { width = size.Width, height = size.Height }).ToArray();
+
     public static bool IsFrameSize(int width, int height) => FrameSizes.Contains((width, height));
 
     public static int MaxFrameBytes => All.Max(quality => quality.Width * quality.Height * 3 / 2);

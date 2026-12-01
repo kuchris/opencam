@@ -37,6 +37,16 @@ export function i420ToNv12(planar, width, height) {
     return pixels;
 }
 
+// Picks the size to send a frame to the Windows camera at. A frame already at a smaller size the camera
+// accepts (for example 720p, which iOS uses to reach 60 fps) passes through unchanged and the camera scales it;
+// anything else is scaled to the chosen output size here.
+export function chooseFrameSize(incoming, output, acceptedSizes) {
+    if (incoming && acceptedSizes.has(`${incoming.width}x${incoming.height}`) && incoming.width <= output.width) {
+        return { width: incoming.width, height: incoming.height };
+    }
+    return { width: output.width, height: output.height };
+}
+
 // iOS keeps 1080p at 30 fps unless asked for more, even when the camera can do 60 (it reports "max 60").
 // For 60 fps, try the chosen size, then each smaller size the Windows camera accepts (it scales them up),
 // then any mode at that rate, and finally the chosen size at whatever rate iOS gives.

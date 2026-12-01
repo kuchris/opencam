@@ -17,9 +17,13 @@ if errorlevel 1 exit /b 1
 if not exist "%output%" mkdir "%output%"
 if not exist "%output%" exit /b 1
 pushd "%output%"
-cl /nologo /std:c++20 /W4 /EHsc /permissive- /MT /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /LD "%root%camera\OpenCamSource.cpp" /link /OUT:OpenCamSource.dll /DEF:"%root%camera\OpenCamSource.def" mfplat.lib mf.lib mfuuid.lib ole32.lib uuid.lib
+set "cpp=cl /nologo /std:c++20 /W4 /EHsc /permissive- /MT /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX"
+set "camera=%root%camera\"
+rem OpenCamSource.dll: the Media Foundation camera source that Windows Camera Frame Server loads.
+%cpp% /LD "%camera%OpenCamSource.cpp" "%camera%MediaSource.cpp" "%camera%PhoneFrames.cpp" "%camera%Nv12.cpp" /link /OUT:OpenCamSource.dll /DEF:"%camera%OpenCamSource.def" mfplat.lib mf.lib mfuuid.lib ole32.lib uuid.lib
 if errorlevel 1 goto build_failed
-cl /nologo /std:c++20 /W4 /EHsc /permissive- /MT /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX "%root%camera\OpenCam.cpp" /link /OUT:OpenCam.CameraHost.exe mfplat.lib mf.lib mfreadwrite.lib mfuuid.lib mfsensorgroup.lib ole32.lib user32.lib
+rem OpenCam.CameraHost.exe: registers the virtual camera and runs the diagnostics.
+%cpp% "%camera%OpenCam.cpp" "%camera%Diagnostics.cpp" /link /OUT:OpenCam.CameraHost.exe mfplat.lib mf.lib mfreadwrite.lib mfuuid.lib mfsensorgroup.lib ole32.lib user32.lib
 if errorlevel 1 goto build_failed
 popd
 rem vcvars64 sets Platform=x64; clear it so .NET builds here and from the command line share one output folder.
