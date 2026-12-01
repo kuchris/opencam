@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant-HK">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCam</title>
+<link rel="stylesheet" href="/styles.css">
+<main class="desktop">
+    <header><h1>OpenCam</h1><button id="close" class="secondary">關閉 OpenCam</button></header>
+    <div class="console">
+        <section class="view" aria-label="iPhone 預覽">
+            <video id="video" autoplay playsinline muted></video>
+            <p id="status" role="status">等候 iPhone</p>
+        </section>
+        <section class="pairing">
+            <h2>連接 iPhone</h2>
+            <img id="qr" alt="用 iPhone 相機掃描 OpenCam 配對碼" hidden>
+            <p>用 iPhone 相機掃碼，再用 Safari 或 Chrome 開啟。</p>
+            <details>
+                <summary>首次連接</summary>
+                <p>下載 OpenCam 憑證設定檔，傳到 iPhone 並安裝。然後喺 iPhone 設定開啟本機憑證信任。</p>
+                <button id="profile" class="secondary">下載憑證設定檔</button>
+            </details>
+        </section>
+    </div>
+</main>
+<script type="module" src="/desktop.js"></script>
+</html>

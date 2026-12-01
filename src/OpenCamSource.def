@@ -1,0 +1,4 @@
+LIBRARY OpenCamSource
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
