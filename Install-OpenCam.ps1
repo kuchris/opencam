@@ -1,6 +1,7 @@
 param(
     [switch]$Uninstall,
-    [switch]$Elevated
+    [switch]$Elevated,
+    [string]$LogPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,14 +10,27 @@ $isAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.Window
 
 if (-not $isAdmin) {
     if ($Elevated) { throw 'Administrator permissions are required for setup.' }
-    $setupArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-Elevated')
+    $log = Join-Path ([IO.Path]::GetTempPath()) "OpenCam-Setup-$PID.log"
+    $setupArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-Elevated',
+        '-LogPath', ('"' + $log + '"'))
     if ($Uninstall) { $setupArgs += '-Uninstall' }
     $process = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs `
         -ArgumentList $setupArgs -WindowStyle Hidden -PassThru -Wait
-    if ($process.ExitCode -ne 0) { throw "OpenCam setup failed (exit $($process.ExitCode))." }
+    $reason = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Raw).Trim() } else { '' }
+    Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    if ($process.ExitCode -ne 0) {
+        if ($reason) { throw "OpenCam setup failed: $reason" }
+        throw "OpenCam setup failed (exit $($process.ExitCode))."
+    }
     if ($Uninstall) { Write-Host 'OpenCam was uninstalled.' }
     else { Write-Host "OpenCam was installed in $env:ProgramFiles\OpenCam." }
     exit 0
+}
+
+# The elevated copy runs in a hidden window, so pass any error back to the visible one.
+trap {
+    if ($LogPath) { "$_" | Set-Content -LiteralPath $LogPath -Encoding UTF8 }
+    break
 }
 
 if (-not [Environment]::Is64BitProcess) { throw 'Run setup using 64-bit PowerShell.' }
@@ -29,17 +43,40 @@ $webFiles = @('common.js', 'desktop.html', 'desktop.js', 'phone.html', 'phone.js
 $webDirectory = Join-Path $appDirectory 'wwwroot'
 $appFiles = @('OpenCam.exe', 'OpenCam.CameraHost.exe', 'OpenCamSource.dll', 'WebView2Loader.dll')
 
+# Windows Camera Frame Server can keep OpenCamSource.dll loaded after OpenCam closes.
+# A loaded file can't be overwritten or deleted, but it can be renamed out of the way.
+function Move-LockedFile($file) {
+    $aside = "$file.$([DateTime]::Now.ToString('yyyyMMddHHmmssfff')).old"
+    Move-Item -LiteralPath $file -Destination $aside
+}
+
+function Remove-OldFiles($base) {
+    if (Test-Path -LiteralPath $base -PathType Container) {
+        Get-ChildItem -LiteralPath $base -Filter '*.old' -File | ForEach-Object {
+            Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Copy-ChangedFile($source, $target) {
     if ((Test-Path -LiteralPath $target -PathType Leaf) -and
         (Get-FileHash -LiteralPath $source).Hash -eq (Get-FileHash -LiteralPath $target).Hash) { return }
-    Copy-Item -LiteralPath $source -Destination $target -Force
+    try {
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+        Move-LockedFile $target
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    }
 }
 
 function Remove-OpenCamFiles($base, $fileNames) {
     foreach ($fileName in $fileNames) {
         $file = Join-Path $base $fileName
-        if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        try { Remove-Item -LiteralPath $file }
+        catch [System.IO.IOException], [System.UnauthorizedAccessException] { Move-LockedFile $file }
     }
+    Remove-OldFiles $base
     if ((Test-Path -LiteralPath $base -PathType Container) -and
         -not (Get-ChildItem -LiteralPath $base -Force | Select-Object -First 1)) {
         [IO.Directory]::Delete($base)
@@ -67,11 +104,12 @@ foreach ($fileName in ($appFiles + @($webFiles | ForEach-Object { "wwwroot\$_" }
 }
 
 [IO.Directory]::CreateDirectory($webDirectory) | Out-Null
-foreach ($fileName in $appFiles) {
-    Copy-ChangedFile (Join-Path $buildDirectory $fileName) (Join-Path $appDirectory $fileName)
-}
+Remove-OldFiles $appDirectory
 foreach ($webFile in $webFiles) {
     Copy-ChangedFile (Join-Path $buildDirectory "wwwroot\$webFile") (Join-Path $webDirectory $webFile)
+}
+foreach ($fileName in $appFiles) {
+    Copy-ChangedFile (Join-Path $buildDirectory $fileName) (Join-Path $appDirectory $fileName)
 }
 $serverKey = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("$classKey\InprocServer32")
 try {
