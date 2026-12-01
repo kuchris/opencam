@@ -158,3 +158,7 @@ Install-OpenCam.cmd  Installs or uninstalls (needs administrator approval)
 - The output is 640×360 at up to 30 fps.
 - Video only, no audio.
 - The iPhone and PC must be on the same local network. Streaming over the internet isn't supported.
+
+## License
+
+[MIT](LICENSE)
