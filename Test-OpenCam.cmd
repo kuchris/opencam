@@ -1,5 +1,5 @@
 @echo off
-rem Runs every OpenCam test: C# unit tests, web helper tests, and the native camera self-test.
+rem Runs every OpenCam test: C# unit tests, web helper tests, setup tests, and the native camera self-test.
 setlocal
 pushd "%~dp0"
 set "failed="
@@ -12,6 +12,11 @@ if errorlevel 1 set "failed=1"
 echo.
 echo == Web tests
 node --test "tests/web/*.test.mjs"
+if errorlevel 1 set "failed=1"
+
+echo.
+echo == Setup tests
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\setup\Install-OpenCam.Tests.ps1
 if errorlevel 1 set "failed=1"
 
 echo.

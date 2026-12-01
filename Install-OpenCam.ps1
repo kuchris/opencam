@@ -38,10 +38,19 @@ $appDirectory = Join-Path $env:ProgramFiles 'OpenCam'
 $classKey = 'SOFTWARE\Classes\CLSID\{A0DD165D-43A5-4A9B-934A-0E411FFB5555}'
 $dllPath = Join-Path $appDirectory 'OpenCamSource.dll'
 $exePath = Join-Path $appDirectory 'OpenCam.exe'
+# Must match Receiver.PhonePort. The rule keeps its original name so existing installs aren't left with two rules.
+$phonePort = 8765
 $firewallRule = 'OpenCamPhone-LAN-TCP-8765'
-$webFiles = @('common.js', 'desktop.html', 'desktop.js', 'phone.html', 'phone.js', 'styles.css', 'video.js')
 $webDirectory = Join-Path $appDirectory 'wwwroot'
 $appFiles = @('OpenCam.exe', 'OpenCam.CameraHost.exe', 'OpenCamSource.dll', 'WebView2Loader.dll')
+
+# The pages are whatever .html, .js and .css files the build produced, so adding one needs no change here.
+function Get-WebFiles($directory) {
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) { return @() }
+    @(Get-ChildItem -LiteralPath $directory -File |
+        Where-Object { $_.Extension -in '.html', '.js', '.css' } |
+        ForEach-Object Name)
+}
 
 # Windows Camera Frame Server can keep OpenCamSource.dll loaded after OpenCam closes.
 # A loaded file can't be overwritten or deleted, but it can be renamed out of the way.
@@ -83,6 +92,16 @@ function Remove-OpenCamFiles($base, $fileNames) {
     }
 }
 
+# Copies the built pages and removes any an earlier version installed that this build no longer has.
+function Sync-WebFiles($source, $target) {
+    $files = Get-WebFiles $source
+    [IO.Directory]::CreateDirectory($target) | Out-Null
+    foreach ($file in $files) { Copy-ChangedFile (Join-Path $source $file) (Join-Path $target $file) }
+    $stale = @(Get-WebFiles $target | Where-Object { $_ -notin $files })
+    if ($stale) { Remove-OpenCamFiles $target $stale }
+}
+
+# Everything below runs only when the script is executed, not when tests load its functions.
 if (Get-Process -Name OpenCam,OpenCam.CameraHost -ErrorAction SilentlyContinue) {
     throw 'Close OpenCam before running setup.'
 }
@@ -90,28 +109,23 @@ if (Get-Process -Name OpenCam,OpenCam.CameraHost -ErrorAction SilentlyContinue) 
 if ($Uninstall) {
     [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree($classKey, $false)
     Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    Remove-OpenCamFiles $webDirectory $webFiles
+    Remove-OpenCamFiles $webDirectory (Get-WebFiles $webDirectory)
     Remove-OpenCamFiles $appDirectory $appFiles
     Write-Host 'OpenCam was uninstalled.'
     exit 0
 }
 
 $buildDirectory = Join-Path $PSScriptRoot 'build\windows-x64'
-foreach ($fileName in ($appFiles + @($webFiles | ForEach-Object { "wwwroot\$_" }))) {
-    if (-not (Test-Path -LiteralPath (Join-Path $buildDirectory $fileName) -PathType Leaf)) {
-        throw 'Run Build-OpenCam.cmd before installing OpenCam.'
-    }
-}
+$buildWebDirectory = Join-Path $buildDirectory 'wwwroot'
+$missing = $appFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $buildDirectory $_) -PathType Leaf) }
+if ($missing -or -not (Get-WebFiles $buildWebDirectory)) { throw 'Run Build-OpenCam.cmd before installing OpenCam.' }
 
-[IO.Directory]::CreateDirectory($webDirectory) | Out-Null
 # Frame Server keeps the camera DLL loaded and would keep running the old code after an update.
 # Stopping it is safe once OpenCam is closed; Windows starts it again when an app opens a camera.
 Get-Service -Name FrameServer, FrameServerMonitor -ErrorAction SilentlyContinue |
     Where-Object Status -eq 'Running' | Stop-Service -Force -ErrorAction SilentlyContinue
 Remove-OldFiles $appDirectory
-foreach ($webFile in $webFiles) {
-    Copy-ChangedFile (Join-Path $buildDirectory "wwwroot\$webFile") (Join-Path $webDirectory $webFile)
-}
+Sync-WebFiles $buildWebDirectory $webDirectory
 foreach ($fileName in $appFiles) {
     Copy-ChangedFile (Join-Path $buildDirectory $fileName) (Join-Path $appDirectory $fileName)
 }
@@ -128,6 +142,6 @@ if ($rule) {
 } else {
     New-NetFirewallRule -Name $firewallRule -DisplayName 'OpenCam iPhone pairing (private LAN)' `
         -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet `
-        -Protocol TCP -LocalPort 8765 -Program $exePath | Out-Null
+        -Protocol TCP -LocalPort $phonePort -Program $exePath | Out-Null
 }
 Write-Host "OpenCam was installed in $appDirectory."

@@ -7,9 +7,10 @@ const status = document.querySelector("#status");
 const stats = document.querySelector("#stats");
 const qualityPicker = document.querySelector("#quality");
 // Frame size sent to the Windows camera; follows the Video quality setting.
-let output = { width: 1920, height: 1080 };
+// Frame size sent to the Windows camera. Both this and the accepted sizes come from /desktop/quality.
+let output = null;
 // Frame sizes the Windows camera accepts; it scales them to whatever format the meeting app picked.
-const cameraSizes = new Set(["1280x720", "1920x1080"]);
+const cameraSizes = new Set();
 let current;
 let closed = false;
 
@@ -164,8 +165,8 @@ document.querySelector("#close").addEventListener("click", () => {
 });
 
 async function loadQuality() {
-    const { current: chosen, options } = await (await api("/desktop/quality")).json();
-    for (const option of options) cameraSizes.add(`${option.width}x${option.height}`);
+    const { current: chosen, options, frameSizes } = await (await api("/desktop/quality")).json();
+    for (const size of frameSizes) cameraSizes.add(`${size.width}x${size.height}`);
     const buttons = options.map(option => {
         const button = document.createElement("button");
         button.type = "button";

@@ -36,6 +36,10 @@ public class QualityTests
         Assert.Equal(accepted, Quality.IsFrameSize(width, height));
 
     [Fact]
+    public void FrameSizesAreDistinctAndLargestFirst() =>
+        Assert.Equal([(1920, 1080), (1280, 720)], Quality.FrameSizes);
+
+    [Fact]
     public void LargestFrameIs1080pNv12() => Assert.Equal(1920 * 1080 * 3 / 2, Quality.MaxFrameBytes);
 }
 

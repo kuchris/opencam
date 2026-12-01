@@ -58,11 +58,11 @@ public partial class ProtocolConsistencyTests
     }
 
     [Fact]
-    public void InstallerCopiesEveryWebFile()
+    public void FirewallRuleOpensThePhonePort()
     {
-        var installer = File.ReadAllText(Path.Combine(Root, "Install-OpenCam.ps1"));
-        foreach (var file in Directory.GetFiles(Path.Combine(Root, "app", "wwwroot")).Select(Path.GetFileName))
-            Assert.Contains($"'{file}'", installer);
+        var match = PhonePortPattern().Match(File.ReadAllText(Path.Combine(Root, "Install-OpenCam.ps1")));
+        Assert.True(match.Success, "$phonePort not found in Install-OpenCam.ps1");
+        Assert.Equal(Receiver.PhonePort, int.Parse(match.Groups[1].Value));
     }
 
     [GeneratedRegex(@"frameMagic\s*=\s*0x([0-9A-Fa-f]+)")]
@@ -70,6 +70,9 @@ public partial class ProtocolConsistencyTests
 
     [GeneratedRegex(@"\{(\d+),\s*(\d+),\s*(\d+)\}")]
     private static partial Regex VideoFormatPattern();
+
+    [GeneratedRegex(@"\$phonePort\s*=\s*(\d+)")]
+    private static partial Regex PhonePortPattern();
 
     [GeneratedRegex(@"cameraClsidText\[\]\s*=\s*L""(\{[0-9A-Fa-f-]+\})""")]
     private static partial Regex ClsidPattern();

@@ -26,9 +26,16 @@ rem vcvars64 sets Platform=x64; clear it so .NET builds here and from the comman
 set "Platform="
 dotnet publish "%root%app\OpenCam.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -o "%output%"
 if errorlevel 1 exit /b 1
-for %%f in (OpenCam.exe OpenCam.CameraHost.exe OpenCamSource.dll WebView2Loader.dll wwwroot\common.js wwwroot\desktop.html wwwroot\desktop.js wwwroot\phone.html wwwroot\phone.js wwwroot\styles.css wwwroot\video.js) do (
+rem Setup needs these files; every page in app\wwwroot must also reach the output.
+for %%f in (OpenCam.exe OpenCam.CameraHost.exe OpenCamSource.dll WebView2Loader.dll) do (
     if not exist "%output%\%%f" (
         echo Build output is missing %%f.
+        exit /b 1
+    )
+)
+for %%f in ("%root%app\wwwroot\*") do (
+    if not exist "%output%\wwwroot\%%~nxf" (
+        echo Build output is missing wwwroot\%%~nxf.
         exit /b 1
     )
 )

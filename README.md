@@ -169,9 +169,10 @@ While the iPhone is streaming, this reports how many samples per second the Wind
 .\Test-OpenCam.cmd
 ```
 
-This runs three groups of tests:
-- **C# tests** (`tests/OpenCam.Tests`, xUnit) for quality presets, pairing, the local certificate's name constraints, pipe framing, and checks that the pipe protocol, camera formats, CLSID and installer file list match across C#, C++ and PowerShell.
+This runs four groups of tests:
+- **C# tests** (`tests/OpenCam.Tests`, xUnit) for quality presets, pairing, the local certificate's name constraints and pipe framing. They also check that the pipe protocol, camera formats, CLSID and firewall port match across C#, C++ and PowerShell.
 - **Web tests** (`tests/web`, Node's built-in runner) for colour conversion and how the iPhone page picks a 60 fps camera mode.
+- **Setup tests** (`tests/setup`) for how `Install-OpenCam.ps1` copies, replaces and removes files, including a DLL that Windows has loaded. They run in temporary folders and don't need admin rights.
 - **Native self-test** of the camera DLL. It's skipped if OpenCam is open or nothing has been built yet.
 
 They need the .NET 10 SDK and Node.js 22 or later.

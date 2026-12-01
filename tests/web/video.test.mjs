@@ -48,8 +48,10 @@ describe("i420ToNv12", () => {
     });
 });
 
-const quality30 = { width: 1920, height: 1080, fps: 30 };
-const quality60 = { width: 1920, height: 1080, fps: 60 };
+// Shaped like the /phone/quality response.
+const frameSizes = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }];
+const quality30 = { width: 1920, height: 1080, fps: 30, frameSizes };
+const quality60 = { width: 1920, height: 1080, fps: 60, frameSizes };
 
 describe("cameraRequests", () => {
     it("asks once, capped at the frame rate, for 30 fps", () => {
@@ -65,6 +67,20 @@ describe("cameraRequests", () => {
         assert.deepEqual(requests[1], { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { min: 60, ideal: 60 } });
         assert.deepEqual(requests[2], { frameRate: { exact: 60 } });
         assert.deepEqual(requests[3], { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } });
+    });
+
+    it("steps down through every smaller accepted size, largest first, and skips larger ones", () => {
+        const sizes = [{ width: 640, height: 360 }, { width: 3840, height: 2160 }, { width: 1280, height: 720 }, { width: 1920, height: 1080 }];
+        const widths = cameraRequests({ width: 1920, height: 1080, fps: 60, frameSizes: sizes })
+            .filter(request => request.frameRate.min)
+            .map(request => request.width.ideal);
+        assert.deepEqual(widths, [1920, 1280, 640]);
+    });
+
+    it("has no smaller step when the server lists no frame sizes", () => {
+        const requests = cameraRequests({ width: 1280, height: 720, fps: 60 });
+        assert.equal(requests.length, 3);
+        assert.deepEqual(requests.map(request => request.width?.ideal), [1280, undefined, 1280]);
     });
 });
 

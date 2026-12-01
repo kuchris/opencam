@@ -13,8 +13,15 @@ sealed record Quality(string Id, string Label, int Width, int Height, int Frames
 
     public static Quality? Find(string? id) => All.FirstOrDefault(quality => quality.Id == id);
 
-    public static bool IsFrameSize(int width, int height) =>
-        All.Any(quality => quality.Width == width && quality.Height == height);
+    // Frame sizes the Windows camera accepts from the pages, largest first. The pages read this list
+    // from the server instead of keeping their own copy.
+    public static IReadOnlyList<(int Width, int Height)> FrameSizes { get; } = All
+        .Select(quality => (quality.Width, quality.Height))
+        .Distinct()
+        .OrderByDescending(size => size.Width * size.Height)
+        .ToArray();
+
+    public static bool IsFrameSize(int width, int height) => FrameSizes.Contains((width, height));
 
     public static int MaxFrameBytes => All.Max(quality => quality.Width * quality.Height * 3 / 2);
 }

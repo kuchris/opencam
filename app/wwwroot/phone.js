@@ -10,8 +10,8 @@ const hint = document.querySelector("#hint");
 const idleHint = hint.textContent;
 let session;
 let wakeLock = null;
-// Video quality chosen in the OpenCam window on Windows.
-let quality = { id: "1080p30", width: 1920, height: 1080, fps: 30, bitrate: 8_000_000 };
+// Video quality chosen in the OpenCam window on Windows, from /phone/quality.
+let quality = null;
 
 function show(state, message) {
     main.dataset.state = state;
@@ -49,7 +49,7 @@ async function reopenCamera(active) {
 
 async function loadQuality() {
     const next = await (await api("/phone/quality")).json();
-    const changed = next.id !== quality.id;
+    const changed = next.id !== quality?.id;
     quality = next;
     return changed;
 }
@@ -118,7 +118,7 @@ async function send() {
     show("starting", "Waiting for camera permission");
     button.disabled = true;
     try {
-        await loadQuality().catch(() => {});
+        await loadQuality();
         active.stream = await openCamera();
         if (session !== active) { active.stream.getTracks().forEach(track => track.stop()); return; }
         video.srcObject = active.stream;

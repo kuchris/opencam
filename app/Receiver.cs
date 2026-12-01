@@ -9,7 +9,8 @@ sealed record QualityChoice(string Id);
 static class Receiver
 {
     const int desktopPort = 8764;
-    const int phonePort = 8765;
+    // Must match the firewall rule in Install-OpenCam.ps1.
+    internal const int PhonePort = 8765;
 
     public static async Task<int> RunAsync(string[] args, Action<Uri> ready, CancellationToken stopping = default)
     {
@@ -23,7 +24,7 @@ static class Receiver
         using var https = new LocalHttps(address);
         var pairing = new Pairing();
         string desktopOrigin = $"http://127.0.0.1:{desktopPort}";
-        string phoneOrigin = $"https://{address}:{phonePort}";
+        string phoneOrigin = $"https://{address}:{PhonePort}";
         string desktopUrl = $"{desktopOrigin}/#{pairing.DesktopToken}";
         string phoneUrl = $"{phoneOrigin}/phone#{pairing.PhoneToken}";
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
@@ -38,7 +39,7 @@ static class Receiver
             options.AddServerHeader = false;
             options.Limits.MaxRequestBodySize = Quality.MaxFrameBytes;
             options.Listen(IPAddress.Loopback, desktopPort);
-            options.Listen(address, phonePort, listener => listener.UseHttps(https.ServerCertificate));
+            options.Listen(address, PhonePort, listener => listener.UseHttps(https.ServerCertificate));
         });
 
         await using var app = builder.Build();
@@ -91,10 +92,12 @@ static class Receiver
             return Results.Ok();
         });
         app.MapPost("/phone/stop/{id}", (Guid id) => { pairing.Stop(id, camera); return Results.Ok(); });
+        var frameSizes = Quality.FrameSizes.Select(size => new { width = size.Width, height = size.Height }).ToArray();
         app.MapGet("/desktop/quality", () => Results.Json(new
         {
             current = quality.Current.Id,
             options = Quality.All.Select(option => new { id = option.Id, label = option.Label, width = option.Width, height = option.Height }),
+            frameSizes,
         }));
         app.MapPost("/desktop/quality", (QualityChoice choice) =>
         {
@@ -105,7 +108,7 @@ static class Receiver
         app.MapGet("/phone/quality", () =>
         {
             var current = quality.Current;
-            return Results.Json(new { id = current.Id, width = current.Width, height = current.Height, fps = current.FramesPerSecond, bitrate = current.Bitrate });
+            return Results.Json(new { id = current.Id, width = current.Width, height = current.Height, fps = current.FramesPerSecond, bitrate = current.Bitrate, frameSizes });
         });
         app.MapPost("/desktop/frame/{id}", async (Guid id, int w, int h, HttpRequest request, CancellationToken cancellation) =>
         {

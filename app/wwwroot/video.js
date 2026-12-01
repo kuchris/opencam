@@ -38,16 +38,20 @@ export function i420ToNv12(planar, width, height) {
 }
 
 // iOS keeps 1080p at 30 fps unless asked for more, even when the camera can do 60 (it reports "max 60").
-// For 60 fps, try camera modes from best to most likely, and fall back to the chosen resolution at
-// whatever rate iOS gives.
+// For 60 fps, try the chosen size, then each smaller size the Windows camera accepts (it scales them up),
+// then any mode at that rate, and finally the chosen size at whatever rate iOS gives.
+// `quality` comes from /phone/quality: { width, height, fps, frameSizes: [{ width, height }, ...] }.
 export function cameraRequests(quality) {
-    const size = { width: { ideal: quality.width }, height: { ideal: quality.height } };
-    const fallback = { ...size, frameRate: { ideal: quality.fps, max: quality.fps } };
+    const sized = ({ width, height }) => ({ width: { ideal: width }, height: { ideal: height } });
+    const fallback = { ...sized(quality), frameRate: { ideal: quality.fps, max: quality.fps } };
     if (quality.fps <= 30) return [fallback];
     const fast = { min: quality.fps, ideal: quality.fps };
+    const smaller = (quality.frameSizes ?? [])
+        .filter(size => size.width * size.height < quality.width * quality.height)
+        .sort((a, b) => b.width * b.height - a.width * a.height);
     return [
-        { ...size, frameRate: fast },
-        { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: fast },
+        { ...sized(quality), frameRate: fast },
+        ...smaller.map(size => ({ ...sized(size), frameRate: fast })),
         { frameRate: { exact: quality.fps } },
         fallback,
     ];
