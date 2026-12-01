@@ -1,36 +1,160 @@
 # OpenCam
 
-OpenCam streams your iPhone camera over the local network to `OpenCam (Windows Virtual Camera)` on Windows 11. It sends video only; meeting apps keep using your PC or headset microphone.
+**Use your iPhone as a free webcam on Windows 11, with no app to install on the phone.**
 
-## Build and install
+OpenCam shows a QR code on your PC. Scan it with your iPhone, tap **Start streaming**, and your phone's camera appears in Windows as **OpenCam (Windows Virtual Camera)**. Apps that use the Windows camera list, such as the Windows Camera app and meeting apps like Teams, Zoom or Google Meet, can select it like any other webcam.
 
-Building needs Visual Studio 2022 Build Tools with the C++ x64 tools, the Windows 11 SDK (10.0.22000 or later), and the .NET 10 SDK. Running needs the .NET 10 Desktop Runtime, the ASP.NET Core Runtime, and the Microsoft Edge WebView2 Runtime.
+Video travels directly over your local network. Nothing goes through the cloud, and there is no account, subscription or watermark.
 
-1. Run `Build-OpenCam.cmd`.
-2. Run `Install-OpenCam.cmd` and choose **Yes** at the Windows administrator prompt. Setup copies the app to `%ProgramFiles%\OpenCam`, registers the COM media source, and allows inbound TCP 8765 for phone pairing from the same subnet on private networks.
+<p align="center">
+  <img src="docs/images/windows-live.jpg" alt="OpenCam window on Windows receiving live video from an iPhone" width="640">
+</p>
 
-## Stream from your iPhone
+<p align="center">
+  <img src="docs/images/iphone-portrait.jpg" alt="OpenCam page on iPhone while streaming" width="200">
+  &nbsp;
+  <img src="docs/images/iphone-landscape.jpg" alt="OpenCam page on iPhone in landscape" width="420">
+</p>
 
-1. Connect the iPhone and the PC to the same local network. The PC can use Ethernet. The Windows network profile must be **Private**. A router's guest Wi-Fi may isolate devices from each other.
-2. On Windows, open `%ProgramFiles%\OpenCam\OpenCam.exe`. One OpenCam window shows the pairing code and the phone preview. Keep it open during your meeting.
-3. The first time, expand **First time? Install the certificate** in the OpenCam window and download `OpenCam-Trust.mobileconfig`. Send it to your iPhone in a way you trust, for example as an attachment you email to yourself and open in iPhone Mail. Install it under **Settings → Profile Downloaded**, then turn on trust for **OpenCam Local Camera** under **Settings → General → About → Certificate Trust Settings**. The same PC keeps working after that. [Apple: install a profile](https://support.apple.com/en-us/102400) · [Apple: certificate trust settings](https://support.apple.com/en-us/102390)
-4. Scan the pairing code with the iPhone Camera app, open it in Safari or Chrome, tap **Start streaming**, and allow the camera. Keep the page open; the screen stays on while streaming. Use the round button on the preview to switch between the front and back cameras. iOS Chrome has been tested on a real device.
-5. Preview **OpenCam (Windows Virtual Camera)** under **Settings → Bluetooth & devices → Cameras** on Windows, or choose it in your meeting app. Test color bars appear while no iPhone is streaming.
-6. Close the OpenCam window and the camera disappears from the Windows camera list.
+<sub>Screenshots use a simulated camera feed.</sub>
 
-If the pairing code uses the wrong network adapter's address, pass the Windows LAN IPv4 address the iPhone can reach:
+## Features
+
+- **A real Windows camera.** OpenCam registers a native Media Foundation virtual camera, so you don't need a driver or an OBS plugin.
+- **Nothing to install on the iPhone.** The phone side is a web page opened from the QR code in Safari or Chrome.
+- **One window on Windows.** The pairing code, live preview and camera all live in the OpenCam window. Close it and the camera disappears.
+- **Local and private.** Video goes over WebRTC on your LAN, and the pairing page is served over HTTPS with a certificate that is unique to your PC.
+- **Made for meetings.** You can switch between the front and back cameras while streaming, the iPhone screen stays awake, and the page works in portrait and landscape.
+- **Video only.** Your meeting app keeps using your PC or headset microphone.
+- **Test pattern.** When no phone is streaming, the camera shows moving color bars, so you can tell the camera is working.
+
+## Requirements
+
+| | |
+| --- | --- |
+| **PC** | Windows 11 x64 |
+| **Phone** | iPhone with Safari or Chrome (iOS 16.4+ to keep the screen awake) |
+| **Network** | PC and iPhone on the same local network; the Windows network profile set to **Private** |
+| **Runtime** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), ASP.NET Core Runtime 10, [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| **To build** | Visual Studio 2022 Build Tools (C++ x64), Windows 11 SDK 10.0.22000+, .NET 10 SDK |
+
+## Quick start
 
 ```powershell
-& "$env:ProgramFiles\OpenCam\OpenCam.exe" --ip <Windows LAN IPv4>
+git clone https://github.com/kuchris/opencam.git
+cd opencam
+.\Build-OpenCam.cmd
+.\Install-OpenCam.cmd
 ```
 
-## Diagnostics and removal
+`Install-OpenCam.cmd` asks for administrator approval once. It:
 
-With OpenCam closed, run these from the project folder in PowerShell. They check the test pattern and that the camera is absent before starting, present while running, and gone after closing.
+- copies the app to `%ProgramFiles%\OpenCam`
+- registers the virtual camera's COM media source, which Windows Camera Frame Server needs ([why](docs/adr/0001-media-foundation-virtual-camera.md))
+- adds a firewall rule that allows inbound TCP 8765 to OpenCam only, from the local subnet, on Private networks
+
+Then open **`%ProgramFiles%\OpenCam\OpenCam.exe`**.
+
+<p align="center">
+  <img src="docs/images/windows-pairing.jpg" alt="OpenCam window showing the pairing QR code" width="560">
+</p>
+
+## Using OpenCam
+
+### First time only: trust your PC's certificate
+
+The iPhone page uses HTTPS, which iOS requires for camera access. OpenCam creates a local certificate authority for your PC, so the iPhone needs to trust it once.
+
+1. In the OpenCam window, expand **First time? Install the certificate** and click **Download certificate profile**.
+2. Send `OpenCam-Trust.mobileconfig` to your iPhone in a way you trust, for example as an email attachment to yourself.
+3. On the iPhone, go to **Settings → Profile Downloaded → Install**.
+4. Go to **Settings → General → About → Certificate Trust Settings** and turn on **OpenCam Local Camera**.
+
+Apple's guides: [install a profile](https://support.apple.com/en-us/102400) · [certificate trust settings](https://support.apple.com/en-us/102390)
+
+### Every time
+
+1. Open OpenCam on Windows.
+2. Scan the QR code with the iPhone Camera app and open the link in Safari or Chrome.
+3. Tap **Start streaming** and allow camera access.
+4. In your meeting app, choose **OpenCam (Windows Virtual Camera)**. You can also check it under **Windows Settings → Bluetooth & devices → Cameras**.
+5. When you're done, close the OpenCam window.
+
+The QR code is new each time OpenCam starts, so scan it again after reopening.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph iPhone
+        A[Camera] --> B["Browser page<br/>(phone.js)"]
+    end
+    subgraph Windows["Windows PC"]
+        C["OpenCam.exe<br/>WebView2 window + Kestrel"]
+        D["OpenCam.CameraHost.exe"]
+        E["OpenCamSource.dll<br/>Media Foundation source"]
+        F["Meeting app"]
+    end
+    B -- "WebRTC video over LAN" --> C
+    B -. "HTTPS pairing :8765" .-> C
+    C -- "NV12 frames via named pipe" --> E
+    D -- "registers virtual camera" --> E
+    E -- "Windows Camera Frame Server" --> F
+```
+
+1. `OpenCam.exe` starts a local web server and shows the receiver page in a WebView2 window. The phone pairing page is served over HTTPS on port 8765, and the Windows page only on `127.0.0.1:8764`.
+2. The iPhone page captures the camera and sends a WebRTC offer. Video then goes peer to peer on the LAN.
+3. The Windows page converts each frame to 640×360 NV12 and passes it to the media source through a local named pipe.
+4. `OpenCam.CameraHost.exe` registers a session-lifetime virtual camera for the current user. Windows Camera Frame Server loads `OpenCamSource.dll`, which serves the newest frame, or color bars when no frame is available.
+
+Each launch uses fresh per-session tokens for the phone and the desktop, and the phone token is only valid for that run. More background is in the [architecture decisions](docs/adr/).
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| iPhone says it can't reach Windows | Both devices are on the same network (guest Wi-Fi often isolates devices), the Windows network profile is **Private**, and you scanned the current QR code. |
+| The QR code shows the wrong IP address | Start OpenCam with your LAN address: `& "$env:ProgramFiles\OpenCam\OpenCam.exe" --ip 192.168.x.x` |
+| Safari warns the connection isn't private | Install the certificate profile and turn on trust for it (see [First time only](#first-time-only-trust-your-pcs-certificate)). |
+| The meeting app shows color bars | The camera works but no phone video is arriving. Check the iPhone shows **Streaming** and the OpenCam window shows **Receiving iPhone video**. |
+| OpenCam doesn't appear in the camera list | Make sure the OpenCam window is open, then run the diagnostics below. |
+| Video freezes when the iPhone locks | Keep the OpenCam page in front. Keeping the screen awake needs iOS 16.4 or later. |
+
+### Diagnostics
+
+With OpenCam closed, run these from the repository folder:
 
 ```powershell
 .\build\windows-x64\OpenCam.CameraHost.exe --self-test
 .\build\windows-x64\OpenCam.CameraHost.exe --verify-session
 ```
 
-With OpenCam closed, `Install-OpenCam.cmd -Uninstall` removes the app, the media source registration, and the firewall rule. Remove the OpenCam profile from the iPhone under **Settings → General → VPN & Device Management**.
+`--self-test` checks the test pattern. `--verify-session` checks that the camera is absent before starting, readable while running, and gone after closing.
+
+## Uninstall
+
+Close OpenCam, then run:
+
+```powershell
+.\Install-OpenCam.cmd -Uninstall
+```
+
+This removes the app, the media source registration and the firewall rule. On the iPhone, remove the profile under **Settings → General → VPN & Device Management**.
+
+## Project layout
+
+```
+app/                 OpenCam.exe: WinForms + WebView2 window, Kestrel server, pairing, HTTPS
+  wwwroot/           Windows receiver page and iPhone streaming page
+camera/              Native C++: virtual camera host and Media Foundation media source
+docs/adr/            Architecture decision records
+Build-OpenCam.cmd    Builds everything into build\windows-x64
+Install-OpenCam.cmd  Installs or uninstalls (needs administrator approval)
+```
+
+## Limitations
+
+- Windows 11 x64 only, because the virtual camera API was added in Windows 11.
+- The output is 640×360 at up to 30 fps.
+- Video only, no audio.
+- The iPhone and PC must be on the same local network. Streaming over the internet isn't supported.
