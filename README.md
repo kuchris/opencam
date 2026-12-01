@@ -23,7 +23,7 @@ Video travels directly over your local network. Nothing goes through the cloud, 
 - **A real Windows camera.** OpenCam registers a native Media Foundation virtual camera, so you don't need a driver or an OBS plugin.
 - **Nothing to install on the iPhone.** The phone side is a web page opened from the QR code in Safari or Chrome.
 - **One window on Windows.** The pairing code, live preview and camera all live in the OpenCam window. Close it and the camera disappears.
-- **Local and private.** Video goes over WebRTC on your LAN, and the pairing page is served over HTTPS with a certificate that is unique to your PC.
+- **Local and private.** Video goes over WebRTC on your LAN, and the pairing page is served over HTTPS with a certificate that is unique to your PC and limited to private IP addresses.
 - **Made for meetings.** You can switch between the front and back cameras while streaming, the iPhone screen stays awake, and the page works in portrait and landscape.
 - **Video only.** Your meeting app keeps using your PC or headset microphone.
 - **Test pattern.** When no phone is streaming, the camera shows moving color bars, so you can tell the camera is working.
@@ -71,6 +71,10 @@ The iPhone page uses HTTPS, which iOS requires for camera access. OpenCam create
 4. Go to **Settings → General → About → Certificate Trust Settings** and turn on **OpenCam Local Camera**.
 
 Apple's guides: [install a profile](https://support.apple.com/en-us/102400) · [certificate trust settings](https://support.apple.com/en-us/102390)
+
+The certificate only works for private IPv4 addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`). It can't vouch for any website or public address, so trusting it doesn't put your other browsing at risk.
+
+> **Installed the profile before December 2026?** Earlier versions created a certificate without that restriction. OpenCam now replaces it automatically, so delete the old **OpenCam Local Camera** profile on the iPhone (**Settings → General → VPN & Device Management**) and install the new one.
 
 ### Every time
 
