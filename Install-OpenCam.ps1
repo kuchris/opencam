@@ -39,7 +39,7 @@ $classKey = 'SOFTWARE\Classes\CLSID\{A0DD165D-43A5-4A9B-934A-0E411FFB5555}'
 $dllPath = Join-Path $appDirectory 'OpenCamSource.dll'
 $exePath = Join-Path $appDirectory 'OpenCam.exe'
 $firewallRule = 'OpenCamPhone-LAN-TCP-8765'
-$webFiles = @('common.js', 'desktop.html', 'desktop.js', 'phone.html', 'phone.js', 'styles.css')
+$webFiles = @('common.js', 'desktop.html', 'desktop.js', 'phone.html', 'phone.js', 'styles.css', 'video.js')
 $webDirectory = Join-Path $appDirectory 'wwwroot'
 $appFiles = @('OpenCam.exe', 'OpenCam.CameraHost.exe', 'OpenCamSource.dll', 'WebView2Loader.dll')
 

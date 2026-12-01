@@ -7,11 +7,18 @@ using System.Security.Principal;
 // Each frame is an 8-byte header ("NV12" magic, width, height) followed by NV12 pixels.
 sealed class CameraPipe : BackgroundService
 {
-    const string PipeName = "OpenCam.Video.A0DD165D-43A5-4A9B-934A-0E411FFB5555";
-    const uint FrameMagic = 0x3231564E;
+    // Must match pipeName and frameMagic in camera/Camera.h.
+    internal const string DefaultPipeName = "OpenCam.Video.A0DD165D-43A5-4A9B-934A-0E411FFB5555";
+    internal const uint FrameMagic = 0x3231564E;
+    readonly string pipeName;
     sealed record Frame(byte[] Header, byte[] Pixels, long Expires);
     Frame? frame;
     TaskCompletionSource arrived = NewSignal();
+
+    public CameraPipe() : this(DefaultPipeName) { }
+
+    // Tests use their own pipe name so they don't collide with a running OpenCam.
+    internal CameraPipe(string pipeName) => this.pipeName = pipeName;
 
     static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -43,7 +50,7 @@ sealed class CameraPipe : BackgroundService
         {
             while (!cancellation.IsCancellationRequested)
             {
-                var pipe = NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.Out, NamedPipeServerStream.MaxAllowedServerInstances,
+                var pipe = NamedPipeServerStreamAcl.Create(pipeName, PipeDirection.Out, NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, Quality.MaxFrameBytes * 2, security);
                 try { await pipe.WaitForConnectionAsync(cancellation); }
                 catch { await pipe.DisposeAsync(); throw; }

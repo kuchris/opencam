@@ -163,6 +163,19 @@ While the iPhone is streaming, this reports how many samples per second the Wind
 
 `--self-test` checks the test pattern in every format, that a phone frame is scaled to each size, and that every format reaches its frame rate. `--verify-session` checks that the camera is absent before starting, readable while running, and gone after closing.
 
+## Running the tests
+
+```powershell
+.\Test-OpenCam.cmd
+```
+
+This runs three groups of tests:
+- **C# tests** (`tests/OpenCam.Tests`, xUnit) for quality presets, pairing, the local certificate's name constraints, pipe framing, and checks that the pipe protocol, camera formats, CLSID and installer file list match across C#, C++ and PowerShell.
+- **Web tests** (`tests/web`, Node's built-in runner) for colour conversion and how the iPhone page picks a 60 fps camera mode.
+- **Native self-test** of the camera DLL. It's skipped if OpenCam is open or nothing has been built yet.
+
+They need the .NET 10 SDK and Node.js 22 or later.
+
 ## Uninstall
 
 Close OpenCam, then run:
@@ -180,8 +193,11 @@ app/                 OpenCam.exe: WinForms + WebView2 window, Kestrel server, pa
   wwwroot/           Windows receiver page and iPhone streaming page
 camera/              Native C++: virtual camera host and Media Foundation media source
 docs/adr/            Architecture decision records
+tests/OpenCam.Tests/ C# tests
+tests/web/           Tests for the pages' video helpers (app/wwwroot/video.js)
 Build-OpenCam.cmd    Builds everything into build\windows-x64
 Install-OpenCam.cmd  Installs or uninstalls (needs administrator approval)
+Test-OpenCam.cmd     Runs all tests
 ```
 
 ## Limitations

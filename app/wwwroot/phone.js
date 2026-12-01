@@ -1,4 +1,5 @@
 import { api, delay, gatherIce } from "./common.js";
+import { openCamera as openCameraMode } from "./video.js";
 
 const main = document.querySelector("main");
 const button = document.querySelector("#start");
@@ -30,39 +31,8 @@ function allowSleep() {
     wakeLock = null;
 }
 
-// iOS keeps 1080p at 30 fps unless asked for more, even when the camera can do 60 (it reports "max 60").
-// For 60 fps, try camera modes from best to most likely, keep the first that really runs at 60,
-// and fall back to the chosen resolution at whatever rate iOS gives.
-function cameraRequests() {
-    const size = { width: { ideal: quality.width }, height: { ideal: quality.height } };
-    const fallback = { ...size, frameRate: { ideal: quality.fps, max: quality.fps } };
-    if (quality.fps <= 30) return [fallback];
-    const fast = { min: quality.fps, ideal: quality.fps };
-    return [
-        { ...size, frameRate: fast },
-        { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: fast },
-        { frameRate: { exact: quality.fps } },
-        fallback,
-    ];
-}
-
-async function openCamera() {
-    const requests = cameraRequests();
-    for (const [index, request] of requests.entries()) {
-        const last = index === requests.length - 1;
-        let stream;
-        try {
-            stream = await navigator.mediaDevices.getUserMedia({
-                audio: false, video: { facingMode: { ideal: main.dataset.facing }, ...request },
-            });
-        } catch (error) {
-            if (last || error.name !== "OverconstrainedError") throw error;
-            continue;
-        }
-        const rate = stream.getVideoTracks()[0]?.getSettings().frameRate ?? 0;
-        if (last || rate >= quality.fps - 5) return stream;
-        stream.getTracks().forEach(track => track.stop());
-    }
+function openCamera() {
+    return openCameraMode(constraints => navigator.mediaDevices.getUserMedia(constraints), main.dataset.facing, quality);
 }
 
 // Opens the camera again (after a quality change or a camera switch) and swaps it into the running stream.

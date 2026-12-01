@@ -1,4 +1,5 @@
 import { api, delay, gatherIce } from "./common.js";
+import { i420ToNv12, toNv12 } from "./video.js";
 
 const main = document.querySelector("main");
 const video = document.querySelector("#video");
@@ -35,30 +36,6 @@ function reset() {
     stats.textContent = "";
 }
 
-function toNv12(rgba, width, height) {
-    const pixels = new Uint8Array(width * height * 3 / 2);
-    for (let row = 0; row < height; row += 2) {
-        for (let x = 0; x < width; x += 2) {
-            let sumU = 0, sumV = 0;
-            for (let dy = 0; dy < 2; dy++) {
-                const first = (row + dy) * width + x;
-                for (let dx = 0; dx < 2; dx++) {
-                    const sample = first + dx;
-                    const i = sample * 4;
-                    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
-                    pixels[sample] = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-                    sumU += -38 * r - 74 * g + 112 * b;
-                    sumV += 112 * r - 94 * g - 18 * b;
-                }
-            }
-            const c = width * height + (row / 2) * width + x;
-            pixels[c] = ((sumU + 512) >> 10) + 128;
-            pixels[c + 1] = ((sumV + 512) >> 10) + 128;
-        }
-    }
-    return pixels;
-}
-
 // Decoded WebRTC frames are usually YUV already. When the size matches, copy them out directly,
 // which takes about 1 ms instead of about 10 ms for the canvas readback and colour conversion.
 async function copyYuv(frame, width, height) {
@@ -74,13 +51,7 @@ async function copyYuv(frame, width, height) {
         await frame.copyTo(planar, { layout: [
             { offset: 0, stride: width }, { offset: lumaSize, stride: width / 2 }, { offset: lumaSize * 5 / 4, stride: width / 2 },
         ] });
-        const pixels = new Uint8Array(lumaSize * 3 / 2);
-        pixels.set(planar.subarray(0, lumaSize));
-        for (let i = 0, u = lumaSize, v = lumaSize * 5 / 4, quarter = lumaSize / 4; i < quarter; i++) {
-            pixels[u + 2 * i] = planar[u + i];
-            pixels[u + 2 * i + 1] = planar[v + i];
-        }
-        return pixels;
+        return i420ToNv12(planar, width, height);
     }
     return null;
 }

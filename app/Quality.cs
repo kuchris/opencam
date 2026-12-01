@@ -22,12 +22,16 @@ sealed record Quality(string Id, string Label, int Width, int Height, int Frames
 // The quality chosen in the OpenCam window, remembered between launches.
 sealed class QualitySetting
 {
-    readonly string path = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenCam", "settings.json");
+    readonly string path;
     Quality current;
 
-    public QualitySetting()
+    public QualitySetting() : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenCam", "settings.json")) { }
+
+    // Tests pass their own file so they don't change the user's saved setting.
+    internal QualitySetting(string path)
     {
+        this.path = path;
         try
         {
             using var file = File.OpenRead(path);

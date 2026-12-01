@@ -30,11 +30,21 @@ Closing the OpenCam window removes the camera. `Install-OpenCam.cmd -Uninstall` 
 | [app/LocalHttps.cs](../app/LocalHttps.cs) | Local CA (private key in the user's Personal certificate store, not exportable) and a 14-day per-launch server certificate for the LAN IP with an empty subject. The CA has critical name constraints that permit only private IPv4 ranges (10/8, 172.16/12, 192.168/16, 100.64/10) plus the reserved `invalid` DNS name, and exclude all IPv6, so it cannot vouch for websites. An older unconstrained root is replaced on launch and its key deleted. Writes `OpenCam-Trust.mobileconfig` to `%LOCALAPPDATA%\OpenCam`. |
 | [app/Quality.cs](../app/Quality.cs) | Quality presets: 720p30 (4 Mbps), 1080p30 (8 Mbps, default) and 1080p60 (12 Mbps). The choice is saved in `%LOCALAPPDATA%\OpenCam\settings.json`. |
 | [app/wwwroot/phone.js](../app/wwwroot/phone.js) | iPhone page. Captures video only and sends a WebRTC offer. Polls `/phone/quality` every 2 s, reopens the camera when the quality changes, and raises the sender's `maxBitrate` and `maxFramerate`. For 60 fps it tries 1080p (`frameRate.min` 60), then 720p, then `exact` 60, then falls back to 30. Also handles the front/back switch, the screen wake lock, and a readout of the camera's settings and the outbound stats. |
+| [app/wwwroot/video.js](../app/wwwroot/video.js) | Video helpers shared by both pages, with no DOM access so tests can import them: RGB→NV12 and I420→NV12 conversion, the list of camera modes to try, and the loop that opens the first mode reaching the chosen frame rate. |
 | [app/wwwroot/desktop.js](../app/wwwroot/desktop.js) | Windows page. Answers the offer and reads frames with `MediaStreamTrackProcessor`. When a frame is NV12 or I420 at a size the camera accepts, it uses `VideoFrame.copyTo`; otherwise it draws to a canvas, letterboxes to 16:9 and converts RGB to NV12 in JS. Supported sizes (720p, 1080p) pass through unscaled. One upload stays in flight while the next frame is prepared. Shows the quality picker and an `in / out` fps badge from `getStats`. |
 | [app/CameraPipe.cs](../app/CameraPipe.cs) | Named pipe server (`OpenCam.Video.<CLSID>`), readable by LocalService and LocalSystem and denied to network logons. Each frame is an 8-byte header (`NV12` magic, width, height) plus pixels, written as soon as it's published. Frames expire after 1 s. |
 | [camera/OpenCamSource.cpp](../camera/OpenCamSource.cpp) | Frame Server COM media source. Offers 1080p and 720p at 30 or 60 fps plus 360p30, and reads the format the app selected at stream start. Reads the newest pipe frame, scales it bilinearly to that format, and paces samples with a high-resolution waitable timer on a fixed schedule. Shows moving colour bars when no frame arrived in the last second. |
 | [camera/OpenCam.cpp](../camera/OpenCam.cpp) | Camera host: registers the session-lifetime virtual camera for the current user. Diagnostics: `--self-test`, `--verify-session`, `--check` and `--measure`. |
 | [Install-OpenCam.ps1](../Install-OpenCam.ps1), [Build-OpenCam.cmd](../Build-OpenCam.cmd), [app/OpenCam.csproj](../app/OpenCam.csproj) | Setup and build (see above). The csproj copies `WebView2Loader.dll` after every publish, because single-file publish drops it on repeat publishes. |
+
+## Tests
+
+`Test-OpenCam.cmd` runs everything; it needs the .NET 10 SDK and Node.js 22 or later.
+- [tests/OpenCam.Tests](../tests/OpenCam.Tests): 50 xUnit tests. They cover quality presets and the saved setting, pairing rules, the CA name constraints (Windows chain validation against private, public, IPv6 and DNS names), and pipe framing on a private pipe name. `ProtocolConsistencyTests` fail when the pipe name, frame magic, camera formats, CLSID or installer web-file list drift between C#, `camera/Camera.h` and `Install-OpenCam.ps1`.
+- [tests/web](../tests/web): 16 `node:test` tests for `video.js`.
+- The native `--self-test`, which the script skips while OpenCam is open.
+
+The app exposes internals to the test project (`InternalsVisibleTo`). `CameraPipe` and `QualitySetting` have internal constructors that take a pipe name or settings path, so tests never touch the real pipe or the user's settings. `Receiver.RunAsync` isn't covered yet, because it binds fixed ports and starts the camera host; that comes with splitting it up.
 
 ## Lessons from this round
 
